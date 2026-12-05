@@ -14,7 +14,6 @@ import { CreateGpsDto } from './dto/create-gps.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { CurrentUser } from '../../common/decorators/user.decorator';
-import { DyegooSyncService } from '../listener/dyegoo-sync.service';
 import { HistoryBackupService } from '../listener/history-backup.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../users/schemas/user.schema';
@@ -26,7 +25,6 @@ import { UserRole } from '../users/schemas/user.schema';
 export class GpsController {
   constructor(
     private readonly gpsService: GpsService,
-    private readonly dyegooSyncService: DyegooSyncService,
     private readonly historyBackupService: HistoryBackupService,
   ) {}
 
@@ -46,19 +44,6 @@ export class GpsController {
       total += (await this.historyBackupService.backupDevice(device.deviceGuid, 'manual')).total;
     }
     return { devices: items.length, total };
-  }
-
-  @Post('sync')
-  @ApiOperation({ summary: 'Memicu sinkronisasi langsung dengan perangkat fisik GT02A / Dyegoo beserta riwayat perjalanan' })
-  async triggerLiveSync(@CurrentUser() user: any) {
-    const rawPayload = await this.dyegooSyncService.syncFromDyegoo(true);
-    const list = await this.gpsService.findAll(user.companyGuid, 1, 20);
-    return {
-      syncedAt: new Date().toISOString(),
-      dyegooOnline: Boolean(rawPayload),
-      rawStatus: rawPayload?.status || 'Unavailable',
-      items: list.items,
-    };
   }
 
   @Get('all/paginate')

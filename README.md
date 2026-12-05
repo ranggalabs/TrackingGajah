@@ -8,7 +8,7 @@ Sistem Informasi Pelacakan dan Analitik Pergerakan Gajah Sumatera (**Kawal Tangg
 
 1. **Penerimaan & Sinkronisasi Data Ganda (*Dual-Mode Ingestion*)**:
    * **GT06 Binary TCP Socket Listener (`Port 7018`)**: Menerima paket biner langsung dari perangkat GT02A mencakup *Login Packet* (`0x01`), *Location Packet* (`0x12`/`0x22`), dan *Heartbeat/Status Packet* (`0x13`). *Login* dan *Heartbeat* dibalas *Acknowledgement* (`ACK`) dengan CRC-ITU.
-   * **Dyegoo Cloud Auto-Sync Bridge**: Sinkronisasi otomatis posisi *real-time* (`GetTracking`) serta impor riwayat perjalanan (`GetDevicesHistory`) langsung dari server perangkat fisik tanpa memerlukan konfigurasi SMS berulang atau *port-forwarding* manual. Lihat [Keterbatasan](#-keterbatasan-saat-ini) sebelum memakai tombol *Sync*.
+   * **Dyegoo Cloud Auto-Sync Bridge**: Sinkronisasi otomatis posisi *real-time* (`GetTracking`) serta impor riwayat perjalanan (`GetDevicesHistory`) langsung dari server perangkat fisik tanpa memerlukan konfigurasi SMS berulang atau *port-forwarding* manual.
 
 2. **Visualisasi Peta Rute & *Interactive Route Playback Player***:
    * Menampilkan garis jejak perjalanan (*route polyline*) lengkap dengan penanda **Titik Awal (`S` Hijau)**, **Titik Waypoint Kecepatan (Biru & Oranye)**, serta **Posisi Akhir/Terkini (🐘 Biru Gradien)**.
@@ -220,7 +220,6 @@ Dokumentasi interaktif Swagger tersedia di: **`http://localhost:3000/v1/docs`** 
 | `GET` | `/v1/gps/:id` | JWT | Rincian satu perangkat |
 | `POST` | `/v1/gps` | JWT | Mendaftarkan unit perangkat GT02A baru |
 | `POST` | `/v1/gps/backup` | Admin | Mencadangkan riwayat lokasi ke koleksi `historybackups` |
-| `POST` | `/v1/gps/sync` | JWT | Memicu sinkronisasi langsung posisi & riwayat perjalanan |
 | `DELETE` | `/v1/gps/:id` | JWT | Menghapus data perangkat pelacak |
 | `GET` | `/v1/histories/analytics/:deviceGuid` | JWT | Analitik harian (Jarak *Haversine*, Kecepatan, Luas Jelajah, GPS vs LBS) |
 | `GET` | `/v1/histories/raw/:deviceGuid?date=YYYY-MM-DD` | JWT | Daftar titik koordinat rute berdasarkan filter tanggal |
@@ -247,7 +246,7 @@ Dihitung dari selisih lintang $(\phi_{\max} - \phi_{\min})$ dan bujur $(\lambda_
 
 **Data riwayat**
 * Impor riwayat Dyegoo memakai rentang tanggal tetap, **1 November 2026 sampai 31 Desember 2026** (`src/app/listener/dyegoo-sync.service.ts`).
-* Impor itu **menghapus seluruh `histories` perangkat** lalu menggantinya dengan hasil impor. Ini terjadi saat tombol *Sync* ditekan, dan saat backend menyala bila `histories` perangkat berisi 500 titik atau kurang. Sebelum menghapus, riwayat disalin otomatis ke koleksi `historybackups`; pemulihannya belum punya tombol.
+* Impor itu **menghapus seluruh `histories` perangkat** lalu menggantinya dengan hasil impor. Ini terjadi hanya saat backend menyala, bila `histories` perangkat berisi 500 titik atau kurang. Sebelum menghapus, riwayat disalin otomatis ke koleksi `historybackups`; pemulihannya belum punya tombol.
 * Riwayat juga dicadangkan otomatis setiap pukul 23.00 WIB (`@nestjs/schedule`). Bila backend mati pada jam itu, pencadangan disusulkan saat menyala lagi. Cadangan berumur lebih dari 60 hari dihapus otomatis setelah cadangan harian baru berhasil.
 * Koleksi `dailyhistories` sudah diisi oleh *TCP listener*, tetapi belum dibaca oleh endpoint mana pun. Impor Dyegoo tidak mengisinya.
 

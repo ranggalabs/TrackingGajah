@@ -212,8 +212,8 @@ export class DyegooSyncService implements OnModuleInit, OnModuleDestroy {
    * Menarik seluruh riwayat perjalanan (GetDevicesHistory) dari server alat
    * dan menyimpannya ke koleksi histories & dailyhistories di MongoDB Atlas
    */
-  public async syncHistoricalTrajectory(force = false): Promise<number> {
-    if (this.historyImported && !force) {
+  public async syncHistoricalTrajectory(): Promise<number> {
+    if (this.historyImported) {
       return 0;
     }
 
@@ -224,7 +224,7 @@ export class DyegooSyncService implements OnModuleInit, OnModuleDestroy {
       const deviceGuid = `DEV-GAJAH-${sn}`;
 
       const existingCount = await this.historyModel.countDocuments({ deviceGuid }).exec();
-      if (existingCount > 500 && !force) {
+      if (existingCount > 500) {
         this.historyImported = true;
         return existingCount;
       }
@@ -353,12 +353,8 @@ export class DyegooSyncService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  public async syncFromDyegoo(includeHistory = false): Promise<DyegooTrackingPayload | null> {
+  public async syncFromDyegoo(): Promise<DyegooTrackingPayload | null> {
     try {
-      if (includeHistory) {
-        await this.syncHistoricalTrajectory(true);
-      }
-
       const deviceId = Number(this.configService.get<string>('DYEGOO_DEVICE_ID')) || 566032;
       const userId = this.configService.get<string>('DYEGOO_USER_ID') || '574323';
       const imei = this.configService.get<string>('DYEGOO_DEVICE_IMEI') || '355228044909404';

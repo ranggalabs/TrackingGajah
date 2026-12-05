@@ -15,7 +15,6 @@ import {
   Calendar,
   Bell,
   Settings,
-  RefreshCw,
   Share2,
   Download,
   LogOut,
@@ -92,7 +91,6 @@ export const App: React.FC = () => {
 
   // Status koneksi nyata
   const [backendConnected, setBackendConnected] = useState<boolean>(false);
-  const [syncing, setSyncing] = useState<boolean>(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   // Form tambah perangkat baru
@@ -197,20 +195,6 @@ export const App: React.FC = () => {
     setPlaybackIdx(0);
     setSelectedDate(newDate);
     void fetchData(undefined, newDate);
-  };
-
-  const handleManualSync = async () => {
-    if (!currentUser || syncing) return;
-    setSyncing(true);
-    try {
-      await axios.post('/v1/gps/sync');
-      await fetchData();
-    } catch (err: any) {
-      setBackendConnected(false);
-      setErrorBanner(err.response?.data?.message || 'Gagal menyinkronkan data dari perangkat.');
-    } finally {
-      setSyncing(false);
-    }
   };
 
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
@@ -460,7 +444,7 @@ export const App: React.FC = () => {
     {
       id: 'setting' as const,
       label: 'Pengaturan',
-      sub: 'Pembaruan data',
+      sub: 'Cadangan data',
       icon: Settings,
     },
   ];
@@ -607,15 +591,7 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                onClick={handleManualSync}
-                disabled={syncing || !backendConnected}
-                className="neu-card rounded-xl py-2 px-2 flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-blue-600 disabled:opacity-50 transition-colors cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${syncing ? 'animate-spin' : ''}`} />
-                <span>{syncing ? 'Memperbarui...' : 'Perbarui Data'}</span>
-              </button>
+            <div className="grid grid-cols-1 gap-2 pt-1">
               <button
                 onClick={handleExportDailyCsv}
                 disabled={!analytics}
@@ -1183,23 +1159,6 @@ export const App: React.FC = () => {
                       </div>
                     )}
 
-                    <div className="neu-inset-circle rounded-2xl p-4 flex items-center justify-between">
-                      <div>
-                        <div className="font-semibold text-slate-700">
-                          Muat Ulang Riwayat Perjalanan
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          Riwayat tersimpan akan diganti dengan data dari server perangkat
-                        </div>
-                      </div>
-                      <button
-                        onClick={handleManualSync}
-                        disabled={syncing || !backendConnected}
-                        className="px-4 py-2 rounded-xl blue-grad text-white font-medium cursor-pointer disabled:opacity-50"
-                      >
-                        {syncing ? 'Memuat...' : 'Muat Ulang'}
-                      </button>
-                    </div>
                   </div>
                 </div>
               )}
