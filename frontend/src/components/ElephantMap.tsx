@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   MapContainer,
   TileLayer,
@@ -41,7 +41,6 @@ const playbackIcon = L.divIcon({
 interface ElephantMapProps {
   elephant: ElephantGps | null;
   history: HistoryPoint[];
-  darkMode?: boolean;
   focusCoord?: [number, number] | null;
   playbackPoint?: HistoryPoint | null;
   selectedDate?: string;
@@ -80,14 +79,69 @@ const MapController: React.FC<{
   return null;
 };
 
+// Warna garis rute per hari; berulang kalau harinya lebih banyak daripada warnanya
+const DAY_COLORS = [
+  '#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c',
+  '#0891b2', '#db2777', '#854d0e', '#4f46e5', '#111827',
+];
+
+// Tanggal lokal YYYY-MM-DD, sama seperti pengelompokan harian di backend
+const toDateKey = (value: string | Date): string => {
+  const d = new Date(value);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+// Pilihan tampilan peta dasar. Atribusi wajib ditampilkan sesuai syarat penyedia peta
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+const esriTile = (service: string) => `${ESRI}/${service}/MapServer/tile/{z}/{y}/{x}`;
+// nativeZoom: perbesaran tertinggi yang disediakan penyedia; di atas itu gambarnya diperbesar saja
+const BASEMAPS = {
+  standar: {
+    label: 'Standar',
+    urls: ['https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'],
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    nativeZoom: 19,
+  },
+  polos: {
+    label: 'Polos',
+    urls: [esriTile('Canvas/World_Light_Gray_Base'), esriTile('Canvas/World_Light_Gray_Reference')],
+    attribution: 'Tiles &copy; Esri, HERE, Garmin, OpenStreetMap contributors',
+    nativeZoom: 16,
+  },
+  seimbang: {
+    label: 'Seimbang',
+    urls: [esriTile('World_Topo_Map')],
+    attribution: 'Tiles &copy; Esri, HERE, Garmin, FAO, NOAA, USGS, OpenStreetMap contributors',
+    nativeZoom: 19,
+  },
+  satelit: {
+    label: 'Satelit',
+    urls: [esriTile('World_Imagery')],
+    attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics, GIS User Community',
+    nativeZoom: 18,
+  },
+};
+type BasemapKey = keyof typeof BASEMAPS;
+const BASEMAP_STORAGE_KEY = 'elephant_tracker_basemap';
+
 export const ElephantMap: React.FC<ElephantMapProps> = ({
   elephant,
   history,
-  darkMode = false,
   focusCoord = null,
   playbackPoint = null,
   selectedDate = 'all',
 }) => {
+  const [basemap, setBasemap] = useState<BasemapKey>(() => {
+    const saved = localStorage.getItem(BASEMAP_STORAGE_KEY);
+    return saved && saved in BASEMAPS ? (saved as BasemapKey) : 'polos';
+  });
+  const [showLegend, setShowLegend] = useState<boolean>(false); // keterangan di layar kecil
+  const chooseBasemap = (key: BasemapKey) => {
+    localStorage.setItem(BASEMAP_STORAGE_KEY, key);
+    setBasemap(key);
+  };
+
   const validHistory = history.filter((pt) => pt.latitude !== 0 && pt.longitude !== 0);
   const hasValidElephantCoord =
     elephant && elephant.latitude !== 0 && elephant.longitude !== 0;
@@ -101,10 +155,20 @@ export const ElephantMap: React.FC<ElephantMapProps> = ({
         ]
       : [-6.946412, 107.654245];
 
-  const polylineCoords: [number, number][] = validHistory.map((pt) => [
-    pt.latitude,
-    pt.longitude,
-  ]);
+  // Satu garis per hari, supaya antar hari tidak tersambung dan warnanya bisa dibedakan
+  const dayCoords = new Map<string, [number, number][]>();
+  validHistory.forEach((pt) => {
+    const key = toDateKey(pt.fixTime);
+    const coords = dayCoords.get(key) ?? [];
+    coords.push([pt.latitude, pt.longitude]);
+    dayCoords.set(key, coords);
+  });
+  const dayRoutes = Array.from(dayCoords, ([date, coords], i) => ({
+    date,
+    coords,
+    color: DAY_COLORS[i % DAY_COLORS.length],
+  }));
+  const colorByDate = new Map(dayRoutes.map((r) => [r.date, r.color]));
 
   const startPoint = validHistory.length > 0 ? validHistory[0] : null;
   const endPoint =
@@ -114,49 +178,36 @@ export const ElephantMap: React.FC<ElephantMapProps> = ({
   const stepStride = Math.max(1, Math.floor(validHistory.length / 40));
   const sampledWaypoints = validHistory.filter((_, idx) => idx % stepStride === 0);
 
-  const tileUrl = darkMode
-    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-    : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-
   return (
     <div className="relative w-full h-full">
       <MapContainer
         center={defaultCenter}
         zoom={14}
         scrollWheelZoom={true}
-        attributionControl={false}
         className="w-full h-full"
       >
-        <TileLayer
-          key={darkMode ? 'dark-tiles' : 'light-tiles'}
-          url={tileUrl}
-        />
+        {BASEMAPS[basemap].urls.map((url) => (
+          <TileLayer
+            key={url}
+            url={url}
+            attribution={BASEMAPS[basemap].attribution}
+            maxNativeZoom={BASEMAPS[basemap].nativeZoom}
+            maxZoom={19}
+          />
+        ))}
 
-        {/* Garis Jejak Perjalanan (Polyline Rute) */}
-        {polylineCoords.length > 1 && (
-          <>
-            {/* Glow outline polyline */}
+        {/* Garis Jejak Perjalanan, satu warna per hari */}
+        {dayRoutes
+          .filter((route) => route.coords.length > 1)
+          .map((route) => (
             <Polyline
-              positions={polylineCoords}
-              pathOptions={{
-                color: darkMode ? '#1e40af' : '#93c5fd',
-                weight: 8,
-                opacity: 0.45,
-              }}
+              key={route.date}
+              positions={route.coords}
+              pathOptions={{ color: route.color, weight: 4, opacity: 0.9 }}
             />
-            {/* Main route polyline */}
-            <Polyline
-              positions={polylineCoords}
-              pathOptions={{
-                color: '#2563eb',
-                weight: 4,
-                opacity: 0.95,
-              }}
-            />
-          </>
-        )}
+          ))}
 
-        {/* Titik-titik Waypoint Sepanjang Rute (Biru = Bergerak, Oranye = Kecepatan Tinggi) */}
+        {/* Titik sepanjang rute: warna mengikuti hari, titik lebih besar = kecepatan tinggi */}
         {sampledWaypoints.map((pt, idx) => (
           <CircleMarker
             key={pt._id || idx}
@@ -165,7 +216,7 @@ export const ElephantMap: React.FC<ElephantMapProps> = ({
             pathOptions={{
               color: '#ffffff',
               weight: 1.5,
-              fillColor: pt.speed > 25 ? '#f59e0b' : '#1ea7fd',
+              fillColor: colorByDate.get(toDateKey(pt.fixTime)),
               fillOpacity: 0.9,
             }}
           >
@@ -182,7 +233,7 @@ export const ElephantMap: React.FC<ElephantMapProps> = ({
                 </div>
                 <div>
                   <strong>Sinyal:</strong>{' '}
-                  {pt.dataType === 2 ? 'LBS BTS Seluler' : 'Satelit GPS Murni'}
+                  {pt.dataType === 2 ? 'Seluler' : 'Satelit'}
                 </div>
                 <div className="font-mono text-[11px] text-slate-500">
                   {pt.latitude.toFixed(6)}, {pt.longitude.toFixed(6)}
@@ -201,7 +252,7 @@ export const ElephantMap: React.FC<ElephantMapProps> = ({
             <Popup className="text-slate-800 font-sans">
               <div className="text-xs space-y-1">
                 <div className="font-bold text-emerald-600">
-                  🏁 Titik Awal Perjalanan (Start)
+                  Awal Perjalanan
                 </div>
                 <div>
                   <strong>Waktu Mulai:</strong>{' '}
@@ -231,8 +282,9 @@ export const ElephantMap: React.FC<ElephantMapProps> = ({
             <Popup className="text-slate-800 font-sans">
               <div className="p-1 text-xs space-y-1">
                 <h3 className="font-bold text-sm text-blue-600">
-                  🐘 {elephant?.name || 'Posisi Akhir Rute'}
+                  🐘 {elephant?.name || 'Gajah'}
                 </h3>
+                <div className="font-semibold">Lokasi terakhir yang tercatat</div>
                 <div>
                   <strong>Waktu:</strong>{' '}
                   {endPoint
@@ -263,7 +315,7 @@ export const ElephantMap: React.FC<ElephantMapProps> = ({
           >
             <Popup className="text-slate-800 font-sans">
               <div className="text-xs space-y-1">
-                <div className="font-bold text-orange-600">▶️ Posisi Playback</div>
+                <div className="font-bold text-orange-600">Sedang Diputar Ulang</div>
                 <div>
                   <strong>Waktu:</strong>{' '}
                   {new Date(playbackPoint.fixTime).toLocaleString('id-ID')}
@@ -286,6 +338,60 @@ export const ElephantMap: React.FC<ElephantMapProps> = ({
           selectedDate={selectedDate}
         />
       </MapContainer>
+
+      {/* Tombol pilihan tampilan peta */}
+      <div className="absolute top-3 left-12 sm:left-14 z-[400] flex gap-0.5 sm:gap-1 rounded-xl bg-white/95 p-1 shadow-md">
+        {(Object.keys(BASEMAPS) as BasemapKey[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => chooseBasemap(key)}
+            aria-pressed={basemap === key}
+            className={`px-1.5 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] sm:text-[11px] font-medium cursor-pointer ${
+              basemap === key ? 'blue-grad text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {BASEMAPS[key].label}
+          </button>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setShowLegend(!showLegend)}
+        aria-pressed={showLegend}
+        className="md:hidden absolute bottom-3 left-3 z-[400] rounded-lg bg-white/95 px-3 py-1.5 shadow-md text-[11px] font-medium text-slate-600 cursor-pointer"
+      >
+        {showLegend ? 'Tutup keterangan' : 'Keterangan'}
+      </button>
+
+      {/* Arti ikon di peta */}
+      <div className={`${showLegend ? 'block' : 'hidden'} md:block absolute bottom-12 md:bottom-7 right-3 z-[400] max-w-[60%] md:max-w-none rounded-xl bg-white/95 px-3 py-2 shadow-md text-[11px] text-slate-600 space-y-1`}>
+        <div className="flex items-center gap-2">
+          <span className="w-3 h-3 rounded-full bg-blue-600" />
+          <span>Gajah biru: lokasi terakhir</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="w-3 h-3 rounded-full bg-orange-500" />
+          <span>Gajah oranye: putar ulang perjalanan</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="w-3 h-3 rounded-full bg-emerald-500" />
+          <span>Huruf S: awal perjalanan</span>
+        </div>
+      </div>
+
+      {/* Keterangan warna, muncul saat lebih dari satu hari ditampilkan */}
+      {dayRoutes.length > 1 && (
+        <div className={`${showLegend ? 'block' : 'hidden'} md:block absolute bottom-12 md:bottom-3 left-3 z-[400] max-h-[45%] md:max-h-[60%] overflow-y-auto rounded-xl bg-white/95 px-3 py-2 shadow-md text-[11px] text-slate-600 space-y-1`}>
+          {dayRoutes.map((route) => (
+            <div key={route.date} className="flex items-center gap-2">
+              <span className="w-4 h-1.5 rounded-full" style={{ backgroundColor: route.color }} />
+              <span className="font-mono">{route.date}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

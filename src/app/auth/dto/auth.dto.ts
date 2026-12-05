@@ -1,5 +1,6 @@
-import { IsEmail, IsNotEmpty, IsString, MinLength } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsBoolean, IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { UserRole } from '../../users/schemas/user.schema';
 
 export class LoginDto {
   @ApiProperty({
@@ -17,25 +18,29 @@ export class LoginDto {
   password: string;
 }
 
-export class RegisterDto {
-  @ApiProperty({ example: 'Admin Konservasi' })
+export class CreateUserDto {
+  @ApiProperty({ example: 'Petugas Lapangan' })
   @IsString()
-  @IsNotEmpty()
+  @IsNotEmpty({ message: 'Nama wajib diisi' })
   name: string;
 
-  @ApiProperty({ example: 'admin@trackinggajah.com' })
+  @ApiProperty({ example: 'petugas@contoh.com' })
   @IsEmail({}, { message: 'Format email tidak valid' })
-  @IsNotEmpty()
   email: string;
 
   @ApiProperty({ example: 'password123' })
   @IsString()
-  @IsNotEmpty()
   @MinLength(6, { message: 'Password minimal 6 karakter' })
   password: string;
 
-  @ApiProperty({ example: 'COMPANY-GAJAH-01' })
-  @IsString()
-  @IsNotEmpty()
-  companyGuid: string;
+  @ApiPropertyOptional({ enum: UserRole, default: UserRole.USER })
+  @IsOptional()
+  @IsEnum(UserRole)
+  role?: UserRole;
+}
+
+export class UpdateUserStatusDto {
+  @ApiProperty({ example: false })
+  @IsBoolean()
+  isActivate: boolean;
 }

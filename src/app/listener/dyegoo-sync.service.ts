@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as net from 'net';
+import { HistoryBackupService } from './history-backup.service';
 import { Gps, GpsDocument, GpsType } from '../gps/schemas/gps.schema';
 import {
   History,
@@ -59,6 +60,7 @@ export class DyegooSyncService implements OnModuleInit, OnModuleDestroy {
     @InjectModel(Gps.name) private readonly gpsModel: Model<GpsDocument>,
     @InjectModel(History.name) private readonly historyModel: Model<HistoryDocument>,
     @InjectModel(DailyHistory.name) private readonly dailyHistoryModel: Model<DailyHistoryDocument>,
+    private readonly historyBackupService: HistoryBackupService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -325,6 +327,8 @@ export class DyegooSyncService implements OnModuleInit, OnModuleDestroy {
 
       if (bulkOps.length > 0) {
         // Bersihkan record statis tanpa dataType sebelumnya lalu bulkWrite
+        // Cadangkan dulu; bila gagal, error dilempar sehingga penghapusan tidak dijalankan
+        await this.historyBackupService.backupDevice(deviceGuid, 'sebelum-impor-dyegoo');
         await this.historyModel.deleteMany({ deviceGuid }).exec();
         await this.historyModel.bulkWrite(bulkOps, { ordered: false });
 

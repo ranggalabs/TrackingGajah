@@ -1,17 +1,9 @@
 import React, { useState } from 'react';
 import axios from 'axios';
-import {
-  Mail,
-  Eye,
-  EyeOff,
-  User,
-  Building2,
-  AlertCircle,
-  CheckCircle2,
-  ShieldCheck,
-  Sun,
-  Moon,
-} from 'lucide-react';
+import { PhotoCarousel } from './PhotoCarousel';
+import logoKehutanan from '../assets/login/Logo_Kementrian_Kehutanan.png';
+import logoWayKambas from '../assets/login/Logo_Taman_Nasional_Waykambas.png';
+import { Mail, Eye, EyeOff, AlertCircle } from 'lucide-react';
 
 export interface LoggedInUser {
   guid: string;
@@ -22,253 +14,139 @@ export interface LoggedInUser {
 }
 
 interface LoginPageProps {
-  onLoginSuccess: (token: string, user: LoggedInUser) => void;
-  darkMode: boolean;
-  onToggleDarkMode: () => void;
+  onLoginSuccess: (user: LoggedInUser) => void;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({
-  onLoginSuccess,
-  darkMode,
-  onToggleDarkMode,
-}) => {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState<string>('28044909404');
-  const [password, setPassword] = useState<string>('123456');
+export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
+  const [email, setEmail] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
-  const [name, setName] = useState<string>('');
-  const [companyGuid, setCompanyGuid] = useState<string>('COMPANY-GAJAH-01');
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setSuccessMsg(null);
     setLoading(true);
 
     try {
-      if (mode === 'login') {
-        const res = await axios.post('/v1/users/login', {
-          email: email.trim(),
-          password,
-        });
-        const data = res.data?.data;
-        if (data?.accessToken && data?.user) {
-          onLoginSuccess(data.accessToken, data.user);
-        } else {
-          setError('Respons server tidak valid.');
-        }
+      // Token disimpan server sebagai cookie httpOnly; di sini cukup data penggunanya
+      const res = await axios.post('/v1/users/login', { email: email.trim(), password });
+      const user: LoggedInUser | undefined = res.data?.data?.user;
+      if (user) {
+        onLoginSuccess(user);
       } else {
-        await axios.post('/v1/users/register', {
-          name: name.trim(),
-          email: email.trim(),
-          password,
-          companyGuid: companyGuid.trim() || 'COMPANY-GAJAH-01',
-        });
-        setSuccessMsg('Registrasi berhasil! Silakan masuk dengan akun Anda.');
-        setMode('login');
+        setError('Respons server tidak valid.');
       }
-    } catch (err: any) {
-      const msg =
-        err.response?.data?.message ||
-        'Gagal terhubung ke server backend (Pastikan backend berjalan di port 3000).';
+    } catch (err) {
+      const msg: string | string[] =
+        (axios.isAxiosError(err) && err.response?.data?.message) || 'Gagal terhubung ke server.';
       setError(Array.isArray(msg) ? msg.join(', ') : msg);
     } finally {
       setLoading(false);
     }
   };
 
-  const fillPreset = (presetEmail: string, presetPass: string) => {
-    setMode('login');
-    setEmail(presetEmail);
-    setPassword(presetPass);
-    setError(null);
-  };
-
   return (
-    <div className="min-h-screen w-screen flex flex-col items-center justify-center p-6 select-none relative">
-      {/* Top-Right Neumorphic Dark/Light Mode Switch */}
-      <div className="absolute top-6 right-6 flex items-center gap-3">
-        <button
-          type="button"
-          onClick={onToggleDarkMode}
-          className="neu-card rounded-2xl px-4 py-2.5 flex items-center gap-2.5 text-xs font-medium text-slate-600 dark:text-slate-200 hover:scale-105 transition-all cursor-pointer"
-        >
-          {darkMode ? (
-            <>
-              <Sun className="w-4 h-4 text-amber-400" />
-              <span>Light Mode</span>
-            </>
-          ) : (
-            <>
-              <Moon className="w-4 h-4 text-blue-600" />
-              <span>Dark Mode</span>
-            </>
-          )}
-        </button>
-      </div>
+    <div className="min-h-full lg:h-full w-full flex p-4 lg:p-5 select-none">
+      {/* Satu kartu: foto di kiri, form di kanan. Latar putih polos agar kedua file logo menyatu */}
+      <div className="neu-glow-card !bg-none !bg-white w-full rounded-[34px] p-3 flex flex-col lg:grid lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)] lg:grid-rows-1 gap-3">
+      {/* Kiri (55%): foto gajah bergantian */}
+      <section className="h-72 sm:h-96 lg:h-auto min-w-0 lg:min-h-0 shrink-0">
+        <PhotoCarousel />
+      </section>
 
-      {/* Main Neumorphic Login Card (Persis Referensi UI Kit Kiri Atas) */}
-      <div className="relative w-full max-w-[380px] neu-glow-card rounded-[42px] px-10 pt-11 pb-16 transition-all">
-        {/* Title */}
-        <div className="flex items-center justify-between mb-9">
-          <h1 className="text-[28px] font-normal text-slate-700 dark:text-slate-100 tracking-wide">
-            {mode === 'login' ? 'Login' : 'Sign Up'}
-          </h1>
-          <div className="w-11 h-11 rounded-2xl blue-grad blue-grad-shadow flex items-center justify-center text-xl text-white">
-            🐘
-          </div>
-        </div>
-
-        {/* Error / Success Alerts */}
-        {error && (
-          <div className="mb-6 p-3 rounded-2xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-300 text-xs flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {successMsg && (
-          <div className="mb-6 p-3 rounded-2xl bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 text-blue-700 dark:text-blue-300 text-xs flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-            <span>{successMsg}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-7">
-          {mode === 'register' && (
-            <div className="relative border-b border-slate-300 dark:border-slate-700 focus-within:border-blue-500 transition-colors pb-2">
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Full Name"
-                className="w-full bg-transparent pr-8 text-[15px] text-slate-700 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none font-light"
+      {/* Kanan (45%): logo instansi dan form login */}
+      <section className="min-w-0 lg:min-h-0 shrink-0 flex flex-col items-center lg:overflow-y-auto">
+        <div className="my-auto w-full flex flex-col items-center px-4 sm:px-8 py-4">
+          <div className="w-full max-w-[520px] px-2 sm:px-6">
+            <div className="mb-3 flex items-center justify-center gap-6">
+              <img
+                src={logoKehutanan}
+                alt="Logo Kementerian Kehutanan Republik Indonesia"
+                draggable={false}
+                className="h-[clamp(72px,13vh,136px)] w-auto"
               />
-              <User className="w-5 h-5 text-slate-400 dark:text-slate-500 absolute right-0 top-0.5 stroke-[1.5]" />
-            </div>
-          )}
-
-          {/* Email / ID Input with Envelope Icon on Right */}
-          <div className="relative border-b border-slate-300 dark:border-slate-700 focus-within:border-blue-500 transition-colors pb-2">
-            <input
-              type={mode === 'login' ? 'text' : 'email'}
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="username@mail.com"
-              className="w-full bg-transparent pr-8 text-[15px] text-slate-700 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none font-light"
-            />
-            <Mail className="w-5 h-5 text-slate-400 dark:text-slate-500 absolute right-0 top-0.5 stroke-[1.5]" />
-          </div>
-
-          {/* Password Input with Eye Icon on Right */}
-          <div className="relative border-b border-slate-300 dark:border-slate-700 focus-within:border-blue-500 transition-colors pb-2">
-            <input
-              type={showPassword ? 'text' : 'password'}
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="**********"
-              className="w-full bg-transparent pr-8 text-[15px] text-slate-700 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none font-light tracking-wider"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-0 top-0.5 text-slate-400 dark:text-slate-500 hover:text-blue-500 transition-colors cursor-pointer"
-            >
-              {showPassword ? (
-                <EyeOff className="w-5 h-5 stroke-[1.5]" />
-              ) : (
-                <Eye className="w-5 h-5 stroke-[1.5]" />
-              )}
-            </button>
-          </div>
-
-          {mode === 'register' && (
-            <div className="relative border-b border-slate-300 dark:border-slate-700 focus-within:border-blue-500 transition-colors pb-2">
-              <input
-                type="text"
-                required
-                value={companyGuid}
-                onChange={(e) => setCompanyGuid(e.target.value)}
-                placeholder="COMPANY-GAJAH-01"
-                className="w-full bg-transparent pr-8 text-[15px] text-slate-700 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none font-light"
+              <span aria-hidden="true" className="w-px self-stretch my-2 bg-slate-200" />
+              <img
+                src={logoWayKambas}
+                alt="Logo Taman Nasional Way Kambas"
+                draggable={false}
+                className="h-[clamp(64px,11.5vh,120px)] w-auto"
               />
-              <Building2 className="w-5 h-5 text-slate-400 dark:text-slate-500 absolute right-0 top-0.5 stroke-[1.5]" />
             </div>
-          )}
 
-          {/* Forget Password / Switch Mode Link */}
-          <div className="pt-1 flex items-center justify-between text-[13px]">
-            <button
-              type="button"
-              onClick={() => {
-                setMode(mode === 'login' ? 'register' : 'login');
-                setError(null);
-                setSuccessMsg(null);
-              }}
-              className="text-slate-400 dark:text-slate-400 hover:text-blue-500 underline underline-offset-4 font-light transition-colors cursor-pointer"
-            >
-              {mode === 'login' ? 'Create New Account?' : 'Already have an account?'}
-            </button>
+            {/* Title */}
+            <h1 className="text-center text-[clamp(22px,3.6vh,34px)] font-semibold text-slate-800 leading-tight">
+              Kawal Tanggap Gajah
+            </h1>
+            <h2 className="mt-1 mb-[clamp(16px,3.2vh,32px)] text-center text-[clamp(18px,2.8vh,24px)] font-normal text-slate-500 tracking-wide">
+              Login
+            </h2>
+
+            {/* Error / Success Alerts */}
+            {error && (
+              <div className="mb-6 p-3 rounded-2xl bg-red-50 border border-red-200 text-red-600 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-[clamp(20px,3.2vh,32px)]">
+              {/* Email / ID Input with Envelope Icon on Right */}
+              <div className="relative border-b border-slate-300 focus-within:border-blue-500 transition-colors pb-2">
+                <input
+                  type="text"
+                  autoComplete="username"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email atau ID Alat"
+                  className="w-full bg-transparent pr-8 text-[17px] text-slate-700 placeholder-slate-400 focus:outline-none font-light"
+                />
+                <Mail className="w-6 h-6 text-slate-400 absolute right-0 top-0.5 stroke-[1.5]" />
+              </div>
+
+              {/* Password Input with Eye Icon on Right */}
+              <div className="relative border-b border-slate-300 focus-within:border-blue-500 transition-colors pb-2">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Kata sandi"
+                  autoComplete="current-password"
+                  className="w-full bg-transparent pr-8 text-[17px] text-slate-700 placeholder-slate-400 focus:outline-none font-light tracking-wider"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-0 top-0.5 text-slate-400 hover:text-blue-500 transition-colors cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-6 h-6 stroke-[1.5]" />
+                  ) : (
+                    <Eye className="w-6 h-6 stroke-[1.5]" />
+                  )}
+                </button>
+              </div>
+
+              {/* Tombol kirim */}
+              <div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-[clamp(12px,1.9vh,18px)] px-10 rounded-full blue-grad blue-grad-shadow text-white text-[18px] font-normal tracking-wide hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
+                >
+                  {loading ? 'Memeriksa...' : 'Login'}
+                </button>
+              </div>
+            </form>
           </div>
 
-          {/* Floating Pill Gradient Button Overlapping Bottom Edge */}
-          <div className="absolute -bottom-7 left-1/2 -translate-x-1/2">
-            <button
-              type="submit"
-              disabled={loading}
-              className="min-w-[210px] py-3.5 px-10 rounded-full blue-grad blue-grad-shadow text-white text-[16px] font-normal tracking-wide hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
-            >
-              {loading ? 'Loading...' : mode === 'login' ? 'Login' : 'Sign Up'}
-            </button>
-          </div>
-        </form>
-      </div>
-
-      {/* Quick Preset Pills Underneath */}
-      <div className="mt-14 w-full max-w-[380px] space-y-3">
-        <div className="text-[11px] text-slate-400 dark:text-slate-500 text-center font-medium tracking-wide uppercase">
-          Quick Demo Login (1-Click Fill)
         </div>
-        <div className="grid grid-cols-2 gap-3.5">
-          <button
-            type="button"
-            onClick={() => fillPreset('28044909404', '123456')}
-            className="neu-card rounded-2xl p-2.5 flex items-center gap-3 hover:scale-[1.02] transition-transform cursor-pointer text-left"
-          >
-            <div className="w-9 h-9 rounded-xl blue-grad blue-grad-shadow flex items-center justify-center text-white font-bold text-sm shrink-0">
-              ID
-            </div>
-            <div className="overflow-hidden">
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
-                Alat GT02A
-              </div>
-              <div className="text-[10px] text-slate-400 font-mono truncate">28044909404</div>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => fillPreset('admin@trackinggajah.com', 'password123')}
-            className="neu-card rounded-2xl p-2.5 flex items-center gap-3 hover:scale-[1.02] transition-transform cursor-pointer text-left"
-          >
-            <div className="w-9 h-9 rounded-xl blue-grad blue-grad-shadow flex items-center justify-center text-white shrink-0">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <div className="overflow-hidden">
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
-                Admin
-              </div>
-              <div className="text-[10px] text-slate-400 font-mono truncate">admin@track...</div>
-            </div>
-          </button>
-        </div>
+      </section>
       </div>
     </div>
   );
