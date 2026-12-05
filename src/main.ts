@@ -41,7 +41,7 @@ async function bootstrap() {
   );
 
   const config = new DocumentBuilder()
-    .setTitle('Elephant Tracking System API (GT02A)')
+    .setTitle('Kawal Tanggap Gajah API (GT02A)')
     .setDescription(
       'REST API backend untuk pelacakan gajah menggunakan perangkat GPS Tracker GT02A berdasarkan standar LSKK',
     )
@@ -53,7 +53,7 @@ async function bootstrap() {
   SwaggerModule.setup(`${prefix}/docs`, app, document);
 
   await app.listen(port);
-  logger.log(`🐘 Backend Elephant Tracking berjalan pada: http://localhost:${port}/${prefix}`);
+  logger.log(`🐘 Backend Kawal Tanggap Gajah berjalan pada: http://localhost:${port}/${prefix}`);
   logger.log(`📖 Swagger API Docs: http://localhost:${port}/${prefix}/docs`);
 }
 bootstrap();

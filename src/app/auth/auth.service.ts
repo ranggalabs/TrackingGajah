@@ -3,6 +3,8 @@ import {
   OnModuleInit,
   UnauthorizedException,
   ConflictException,
+  BadRequestException,
+  NotFoundException,
   Logger,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -12,7 +14,13 @@ import { Model } from 'mongoose';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
 import { User, UserDocument, UserRole } from '../users/schemas/user.schema';
-import { LoginDto, RegisterDto } from './dto/auth.dto';
+import { CreateUserDto, LoginDto } from './dto/auth.dto';
+import { LoginLog, LoginLogDocument } from './schemas/login-log.schema';
+
+export interface ClientInfo {
+  ip: string;
+  userAgent: string;
+}
 
 @Injectable()
 export class AuthService implements OnModuleInit {
@@ -22,6 +30,7 @@ export class AuthService implements OnModuleInit {
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    @InjectModel(LoginLog.name) private readonly loginLogModel: Model<LoginLogDocument>,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -61,52 +70,82 @@ export class AuthService implements OnModuleInit {
     }
   }
 
-  async register(dto: RegisterDto) {
-    const existing = await this.userModel.findOne({ email: dto.email }).exec();
-    if (existing) {
+  /** Hanya admin: akun baru selalu masuk ke organisasi admin tersebut. */
+  async createUser(companyGuid: string, dto: CreateUserDto) {
+    const email = dto.email.trim().toLowerCase();
+    if (await this.userModel.exists({ email })) {
       throw new ConflictException('Email sudah terdaftar');
     }
 
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(dto.password, salt);
-
-    const newUser = new this.userModel({
+    const user = await this.userModel.create({
       guid: uuidv4(),
-      email: dto.email,
-      password: hashedPassword,
-      name: dto.name,
-      companyGuid: dto.companyGuid,
-      role: UserRole.USER,
+      email,
+      password: await bcrypt.hash(dto.password, 10),
+      name: dto.name.trim(),
+      companyGuid,
+      role: dto.role ?? UserRole.USER,
       isActivate: true,
     });
 
-    await newUser.save();
-
-    return {
-      message: 'Registrasi berhasil',
-      user: {
-        guid: newUser.guid,
-        email: newUser.email,
-        name: newUser.name,
-        role: newUser.role,
-        companyGuid: newUser.companyGuid,
-      },
-    };
+    return { guid: user.guid, name: user.name, email: user.email, role: user.role, isActivate: true };
   }
 
-  async login(dto: LoginDto) {
+  async listUsers(companyGuid: string) {
+    return this.userModel
+      .find({ companyGuid }, { _id: 0, guid: 1, name: 1, email: 1, role: 1, isActivate: 1 })
+      .sort({ name: 1 })
+      .lean()
+      .exec();
+  }
+
+  async setUserStatus(companyGuid: string, actorGuid: string, guid: string, isActivate: boolean) {
+    if (guid === actorGuid) {
+      throw new BadRequestException('Anda tidak bisa menonaktifkan akun sendiri');
+    }
+    const result = await this.userModel.updateOne({ guid, companyGuid }, { isActivate }).exec();
+    if (result.matchedCount === 0) {
+      throw new NotFoundException('Pengguna tidak ditemukan');
+    }
+    return { guid, isActivate };
+  }
+
+  async listLoginHistory(companyGuid: string) {
+    return this.loginLogModel
+      .find({ companyGuid }, { _id: 0, identifier: 1, success: 1, ip: 1, createdAt: 1 })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean()
+      .exec();
+  }
+
+  /** Masa berlaku token (milidetik tersisa), dipakai untuk umur cookie. */
+  tokenLifetimeMs(token: string): number {
+    const decoded = this.jwtService.decode<{ exp: number }>(token);
+    return decoded.exp * 1000 - Date.now();
+  }
+
+  async login(dto: LoginDto, client: ClientInfo) {
     const identifier = dto.email.trim();
     const lookupEmail =
       identifier === '355228044909404' ? '28044909404' : identifier;
 
     const user = await this.userModel.findOne({ email: lookupEmail }).exec();
-    if (!user) {
+    const isMatch = user ? await bcrypt.compare(dto.password, user.password) : false;
+    const success = Boolean(user && isMatch && user.isActivate);
+
+    await this.loginLogModel.create({
+      identifier,
+      userGuid: user?.guid ?? '',
+      companyGuid: user?.companyGuid ?? '',
+      success,
+      ...client,
+    });
+
+    if (!user || !isMatch) {
       throw new UnauthorizedException('Email/ID atau kata sandi tidak cocok');
     }
-
-    const isMatch = await bcrypt.compare(dto.password, user.password);
-    if (!isMatch) {
-      throw new UnauthorizedException('Email/ID atau kata sandi tidak cocok');
+    if (!user.isActivate) {
+      throw new UnauthorizedException('Akun ini sudah dinonaktifkan');
     }
 
     const payload = {
