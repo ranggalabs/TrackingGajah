@@ -27,3 +27,4 @@ ngrok.zip
 .vscode/
 .DS_Store
 Thumbs.db
+backend-deploy.env

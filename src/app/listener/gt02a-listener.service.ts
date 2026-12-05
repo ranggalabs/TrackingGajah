@@ -4,6 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as net from 'net';
 import { Gt06Parser } from './gt06.parser';
+import { isServerless } from '../../common/utils/runtime';
 import { Gps, GpsDocument } from '../gps/schemas/gps.schema';
 import {
   History,
@@ -13,6 +14,16 @@ import {
   LatestHistory,
   LatestHistoryDocument,
 } from '../histories/schemas/history.schema';
+
+export interface LocationPoint {
+  latitude: number;
+  longitude: number;
+  speed: number;
+  course: number;
+  satellites: number;
+  fixTime: Date;
+  isGpsPositioned: boolean;
+}
 
 @Injectable()
 export class Gt02aListenerService implements OnModuleInit, OnModuleDestroy {
@@ -29,6 +40,8 @@ export class Gt02aListenerService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
+    // Vercel tidak bisa membuka port TCP
+    if (isServerless()) return;
     const port = this.configService.get<number>('GT02A_TCP_PORT') || 7018;
     this.startTcpServer(port);
   }
@@ -110,86 +123,7 @@ export class Gt02aListenerService implements OnModuleInit, OnModuleDestroy {
         `[LOCATION] IMEI ${client?.imei || 'N/A'} -> Lat: ${location.latitude}, Lon: ${location.longitude}, Speed: ${location.speed} km/h, FixTime: ${location.fixTime.toISOString()}`,
       );
 
-      const imei = client?.imei;
-      const gpsDevice = await this.gpsModel.findOne({
-        $or: [{ deviceGuid: client?.deviceGuid }, { gpsNumber: imei }],
-      }).exec();
-
-      const deviceGuid = gpsDevice?.deviceGuid || client?.deviceGuid || imei || 'UNKNOWN_DEVICE';
-      const platNo = gpsDevice?.platNo || 'UNKNOWN';
-      const now = new Date();
-
-      const historyRecord = {
-        deviceGuid,
-        platNo,
-        vehicleType: 'hewan',
-        terminalInfo: gpsDevice?.terminalInfo || {},
-        voltageLevel: gpsDevice?.voltageLevel ?? null,
-        gsmSigStrength: gpsDevice?.gsmSigStrength ?? null,
-        latitude: location.latitude,
-        longitude: location.longitude,
-        speed: location.speed,
-        course: location.course,
-        satCnt: location.satellites,
-        fixTime: location.fixTime,
-        parseTime: now,
-        dateTime: now,
-      };
-
-      // Cek apakah titik fixTime & koordinat ini sudah pernah dicatat agar tidak menduplikasi data statis
-      const lastHistory = await this.historyModel
-        .findOne({ deviceGuid })
-        .sort({ fixTime: -1, createdAt: -1 })
-        .exec();
-
-      const isNewCoordinateOrFix =
-        !lastHistory ||
-        lastHistory.latitude !== location.latitude ||
-        lastHistory.longitude !== location.longitude ||
-        Math.abs(new Date(lastHistory.fixTime).getTime() - location.fixTime.getTime()) > 1000;
-
-      if (isNewCoordinateOrFix) {
-        await this.historyModel.create(historyRecord);
-      }
-
-      // Upsert ke koleksi 'latesthistories' (1 record per deviceGuid)
-      await this.latestHistoryModel.updateOne(
-        { deviceGuid },
-        { $set: historyRecord },
-        { upsert: true },
-      );
-
-      // Update posisi di koleksi 'gps'
-      await this.gpsModel.updateOne(
-        { $or: [{ deviceGuid }, { gpsNumber: imei }] },
-        {
-          $set: {
-            latitude: location.latitude,
-            longitude: location.longitude,
-            speed: location.speed,
-            course: location.course,
-            lastFixTime: location.fixTime,
-            lastSyncTime: now,
-            'terminalInfo.gpsTracking': location.isGpsPositioned,
-            'terminalInfo.satellites': location.satellites,
-          },
-        },
-      );
-
-      // Simpan ke 'dailyhistories' hanya jika titik baru dan jeda > 30 detik
-      if (isNewCoordinateOrFix) {
-        const lastDaily = await this.dailyHistoryModel
-          .findOne({ deviceGuid })
-          .sort({ fixTime: -1 })
-          .exec();
-
-        if (
-          !lastDaily ||
-          Math.abs(location.fixTime.getTime() - new Date(lastDaily.fixTime).getTime()) > 30000
-        ) {
-          await this.dailyHistoryModel.create(historyRecord);
-        }
-      }
+      await this.recordLocation(location, client?.imei, client?.deviceGuid);
       return;
     }
 
@@ -224,6 +158,88 @@ export class Gt02aListenerService implements OnModuleInit, OnModuleDestroy {
 
       const ack = Gt06Parser.buildAck(protocolNumber, serialNumber);
       socket.write(ack);
+    }
+  }
+  /** Menyimpan satu titik lokasi. Dipakai paket TCP, dan sinkronisasi langsung di mode serverless. */
+  async recordLocation(location: LocationPoint, imei?: string, clientDeviceGuid?: string): Promise<void> {
+    const gpsDevice = await this.gpsModel.findOne({
+      $or: [{ deviceGuid: clientDeviceGuid }, { gpsNumber: imei }],
+    }).exec();
+
+    const deviceGuid = gpsDevice?.deviceGuid || clientDeviceGuid || imei || 'UNKNOWN_DEVICE';
+    const platNo = gpsDevice?.platNo || 'UNKNOWN';
+    const now = new Date();
+
+    const historyRecord = {
+      deviceGuid,
+      platNo,
+      vehicleType: 'hewan',
+      terminalInfo: gpsDevice?.terminalInfo || {},
+      voltageLevel: gpsDevice?.voltageLevel ?? null,
+      gsmSigStrength: gpsDevice?.gsmSigStrength ?? null,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      speed: location.speed,
+      course: location.course,
+      satCnt: location.satellites,
+      fixTime: location.fixTime,
+      parseTime: now,
+      dateTime: now,
+    };
+
+    // Cek apakah titik fixTime & koordinat ini sudah pernah dicatat agar tidak menduplikasi data statis
+    const lastHistory = await this.historyModel
+      .findOne({ deviceGuid })
+      .sort({ fixTime: -1, createdAt: -1 })
+      .exec();
+
+    const isNewCoordinateOrFix =
+      !lastHistory ||
+      lastHistory.latitude !== location.latitude ||
+      lastHistory.longitude !== location.longitude ||
+      Math.abs(new Date(lastHistory.fixTime).getTime() - location.fixTime.getTime()) > 1000;
+
+    if (isNewCoordinateOrFix) {
+      await this.historyModel.create(historyRecord);
+    }
+
+    // Upsert ke koleksi 'latesthistories' (1 record per deviceGuid)
+    await this.latestHistoryModel.updateOne(
+      { deviceGuid },
+      { $set: historyRecord },
+      { upsert: true },
+    );
+
+    // Update posisi di koleksi 'gps'
+    await this.gpsModel.updateOne(
+      { $or: [{ deviceGuid }, { gpsNumber: imei }] },
+      {
+        $set: {
+          latitude: location.latitude,
+          longitude: location.longitude,
+          speed: location.speed,
+          course: location.course,
+          lastFixTime: location.fixTime,
+          lastSyncTime: now,
+          'terminalInfo.gpsTracking': location.isGpsPositioned,
+          'terminalInfo.satellites': location.satellites,
+        },
+      },
+    );
+
+    // Simpan ke 'dailyhistories' hanya jika titik baru dan jeda > 30 detik
+    if (isNewCoordinateOrFix) {
+      const lastDaily = await this.dailyHistoryModel
+        .findOne({ deviceGuid })
+        .sort({ fixTime: -1 })
+        .exec();
+
+      if (
+        !lastDaily ||
+        Math.abs(location.fixTime.getTime() - new Date(lastDaily.fixTime).getTime()) > 30000
+      ) {
+        await this.dailyHistoryModel.create(historyRecord);
+      }
     }
   }
 }

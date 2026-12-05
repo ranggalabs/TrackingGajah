@@ -1,0 +1,28 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm install --include=dev && npm install --include=dev --prefix frontend",
+  "buildCommand": "npm run build && npm run build --prefix frontend",
+  "outputDirectory": "frontend/dist",
+  "regions": [
+    "sin1"
+  ],
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "dist/**",
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/v1/:path*",
+      "destination": "/api"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/v1/cron/daily",
+      "schedule": "0 16 * * *"
+    }
+  ]
+}

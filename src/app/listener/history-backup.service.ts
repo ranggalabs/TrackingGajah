@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { isServerless } from '../../common/utils/runtime';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { History, HistoryDocument } from '../histories/schemas/history.schema';
@@ -25,7 +26,7 @@ export class HistoryBackupService implements OnApplicationBootstrap {
 
   /** Setiap hari pukul 23.00 WIB, sebelum hari berganti. */
   @Cron('0 23 * * *', { timeZone: 'Asia/Jakarta' })
-  async dailyBackup(): Promise<void> {
+  async dailyBackup(): Promise<boolean> {
     try {
       const devices: string[] = await this.historyModel.distinct('deviceGuid').exec();
       for (const deviceGuid of devices) {
@@ -33,8 +34,10 @@ export class HistoryBackupService implements OnApplicationBootstrap {
         // Dijalankan hanya setelah cadangan baru berhasil, jadi perangkat ini selalu punya salinan
         await this.removeExpired(deviceGuid);
       }
+      return true;
     } catch (err) {
       this.logger.error(`Pencadangan harian gagal: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
     }
   }
 
@@ -49,6 +52,7 @@ export class HistoryBackupService implements OnApplicationBootstrap {
 
   /** Susulan: bila backend mati pada pukul 23.00 terakhir, cadangkan saat menyala lagi. */
   onApplicationBootstrap(): void {
+    if (isServerless()) return; // di Vercel dijalankan lewat cron
     void this.catchUp();
   }
 

@@ -242,6 +242,21 @@ Dihitung dari selisih lintang $(\phi_{\max} - \phi_{\min})$ dan bujur $(\lambda_
 
 ---
 
+## ▲ Deploy ke Vercel (mode demo)
+
+Satu project Vercel untuk frontend dan backend (`vercel.json` di root).
+
+1. Di *Project Settings*: **Root Directory** dikosongkan, **Framework Preset** *Other*, tanpa *override* perintah build.
+2. Isi *Environment Variables*: `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRATION`, `NODE_ENV=production`, `APP_PREFIX=v1`, `DYEGOO_*`, dan `CRON_SECRET`.
+3. Di MongoDB Atlas, izinkan akses dari IP Vercel (IP berubah-ubah).
+
+Perbedaan dengan mode server biasa:
+
+* Tidak ada TCP listener port 7018, jadi alat tidak bisa mengirim langsung.
+* Posisi diambil dari Dyegoo hanya saat dashboard dibuka (paling sering tiap 10 detik).
+* Cron harian (16.00 UTC / 23.00 WIB, waktunya bisa bergeser dalam satu jam) menambah riwayat 3 hari terakhir tanpa menghapus, lalu mencadangkan.
+* Swagger tidak tersedia.
+
 ## 🚧 Keterbatasan Saat Ini
 
 **Data riwayat**

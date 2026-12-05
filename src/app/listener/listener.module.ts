@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Gt02aListenerService } from './gt02a-listener.service';
 import { DyegooSyncService } from './dyegoo-sync.service';
 import { HistoryBackupService } from './history-backup.service';
+import { CronController } from './cron.controller';
 import { HistoryBackup, HistoryBackupSchema } from '../histories/schemas/history-backup.schema';
 import { Gps, GpsSchema } from '../gps/schemas/gps.schema';
 import {
@@ -24,6 +25,7 @@ import {
       { name: HistoryBackup.name, schema: HistoryBackupSchema },
     ]),
   ],
+  controllers: [CronController],
   providers: [Gt02aListenerService, DyegooSyncService, HistoryBackupService],
   exports: [Gt02aListenerService, DyegooSyncService, HistoryBackupService],
 })

@@ -4,6 +4,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as net from 'net';
 import { HistoryBackupService } from './history-backup.service';
+import { Gt02aListenerService } from './gt02a-listener.service';
+import { isServerless } from '../../common/utils/runtime';
 import { Gps, GpsDocument, GpsType } from '../gps/schemas/gps.schema';
 import {
   History,
@@ -61,7 +63,18 @@ export class DyegooSyncService implements OnModuleInit, OnModuleDestroy {
     @InjectModel(History.name) private readonly historyModel: Model<HistoryDocument>,
     @InjectModel(DailyHistory.name) private readonly dailyHistoryModel: Model<DailyHistoryDocument>,
     private readonly historyBackupService: HistoryBackupService,
+    private readonly listenerService: Gt02aListenerService,
   ) {}
+
+  private lastLiveSync = 0;
+
+  /** Mode serverless: ambil posisi saat dashboard memintanya, paling sering tiap 10 detik. */
+  async syncIfStale(): Promise<void> {
+    if (!isServerless() || this.configService.get<string>('DYEGOO_ENABLED') === 'false') return;
+    if (Date.now() - this.lastLiveSync < 10000) return;
+    this.lastLiveSync = Date.now();
+    await this.syncFromDyegoo();
+  }
 
   async onModuleInit(): Promise<void> {
     const enabled = this.configService.get<string>('DYEGOO_ENABLED') !== 'false';
@@ -70,6 +83,9 @@ export class DyegooSyncService implements OnModuleInit, OnModuleDestroy {
     }
 
     await this.ensureDeviceRegistered();
+
+    // Tanpa timer di serverless; lihat syncIfStale() dan cron harian
+    if (isServerless()) return;
 
     const intervalMs = Number(this.configService.get<string>('DYEGOO_POLL_INTERVAL_MS')) || 10000;
     this.logger.log(
@@ -212,8 +228,8 @@ export class DyegooSyncService implements OnModuleInit, OnModuleDestroy {
    * Menarik seluruh riwayat perjalanan (GetDevicesHistory) dari server alat
    * dan menyimpannya ke koleksi histories & dailyhistories di MongoDB Atlas
    */
-  public async syncHistoricalTrajectory(): Promise<number> {
-    if (this.historyImported) {
+  public async syncHistoricalTrajectory(mode: 'replace' | 'append' = 'replace'): Promise<number> {
+    if (mode === 'replace' && this.historyImported) {
       return 0;
     }
 
@@ -224,15 +240,17 @@ export class DyegooSyncService implements OnModuleInit, OnModuleDestroy {
       const deviceGuid = `DEV-GAJAH-${sn}`;
 
       const existingCount = await this.historyModel.countDocuments({ deviceGuid }).exec();
-      if (existingCount > 500) {
+      if (mode === 'replace' && existingCount > 500) {
         this.historyImported = true;
         return existingCount;
       }
 
       await this.loginToDyegoo();
 
-      const startStr = '2026-11-01 00:00:00';
-      const endStr = '2026-12-31 23:59:59';
+      // Mode tambah: 3 hari terakhir untuk menutup celah. Mode ganti: rentang lama.
+      const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+      const startStr = mode === 'append' ? `${day(-3)} 00:00:00` : '2026-11-01 00:00:00';
+      const endStr = mode === 'append' ? `${day(1)} 23:59:59` : '2026-12-31 23:59:59';
 
       const res = await fetch('https://www.dyegoo.net/Ajax/DevicesAjax.asmx/GetDevicesHistory', {
         method: 'POST',
@@ -319,10 +337,17 @@ export class DyegooSyncService implements OnModuleInit, OnModuleDestroy {
         bulkOps.push({
           updateOne: {
             filter: { deviceGuid, fixTime },
-            update: { $set: doc },
+            update: mode === 'append' ? { $setOnInsert: doc } : { $set: doc },
             upsert: true,
           },
         });
+      }
+
+      if (mode === 'append') {
+        if (bulkOps.length === 0) return 0;
+        // Hanya menambah titik yang belum ada; tidak ada yang dihapus atau ditimpa
+        const result = await this.historyModel.bulkWrite(bulkOps, { ordered: false });
+        return result.upsertedCount;
       }
 
       if (bulkOps.length > 0) {
@@ -432,7 +457,24 @@ export class DyegooSyncService implements OnModuleInit, OnModuleDestroy {
         `[Dyegoo Live Sync] ${payload.name} (${payload.sn}) | Status Asli: ${payload.status} | FixTime: ${payload.deviceUtcDate} | Lat: ${lat}, Lon: ${lon} | Speed: ${speed} km/h`,
       );
 
-      await this.forwardToLocalGt06Tcp(lat, lon, speed, course, fixDate, satellites);
+      if (isServerless()) {
+        const valid = isNaN(fixDate.getTime()) ? new Date() : fixDate;
+        const imeiPadded = imei.padStart(15, '0');
+        await this.listenerService.recordLocation(
+          {
+            latitude: lat,
+            longitude: lon,
+            speed,
+            course,
+            satellites,
+            fixTime: new Date(Math.floor(valid.getTime() / 1000) * 1000),
+            isGpsPositioned: true,
+          },
+          imeiPadded,
+        );
+      } else {
+        await this.forwardToLocalGt06Tcp(lat, lon, speed, course, fixDate, satellites);
+      }
       return payload;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

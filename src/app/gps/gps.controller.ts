@@ -14,6 +14,7 @@ import { CreateGpsDto } from './dto/create-gps.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { CurrentUser } from '../../common/decorators/user.decorator';
+import { DyegooSyncService } from '../listener/dyegoo-sync.service';
 import { HistoryBackupService } from '../listener/history-backup.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../users/schemas/user.schema';
@@ -26,6 +27,7 @@ export class GpsController {
   constructor(
     private readonly gpsService: GpsService,
     private readonly historyBackupService: HistoryBackupService,
+    private readonly dyegooSyncService: DyegooSyncService,
   ) {}
 
   @Post()
@@ -55,6 +57,7 @@ export class GpsController {
     @Query('limit') limit = 10,
     @CurrentUser() user: any,
   ) {
+    await this.dyegooSyncService.syncIfStale();
     return this.gpsService.findAll(user.companyGuid, Number(page), Number(limit));
   }
 
