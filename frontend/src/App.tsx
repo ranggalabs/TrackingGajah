@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import logoWayKambas from './assets/login/Logo_Taman_Nasional_Waykambas.png';
 import { ElephantMap } from './components/ElephantMap';
+import { UserManagement } from './components/UserManagement';
 import { LoginPage, LoggedInUser } from './components/LoginPage';
 import {
   ElephantGps,
@@ -17,8 +19,6 @@ import {
   Share2,
   Download,
   LogOut,
-  Sun,
-  Moon,
   MapPin,
   Radio,
   ShieldCheck,
@@ -38,11 +38,9 @@ import {
   Route,
   Gauge,
   FileSpreadsheet,
+  Users,
+  Menu,
 } from 'lucide-react';
-
-const TOKEN_STORAGE_KEY = 'elephant_tracker_token';
-const USER_STORAGE_KEY = 'elephant_tracker_user';
-const THEME_STORAGE_KEY = 'elephant_tracker_theme';
 
 function formatDurationMinutes(totalMinutes?: number): string {
   if (!totalMinutes || totalMinutes <= 0) return '0 menit';
@@ -63,44 +61,28 @@ function getCardinalDirection(deg?: number): string {
 }
 
 export const App: React.FC = () => {
-  const [darkMode, setDarkMode] = useState<boolean>(() => {
-    return localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
-  });
+  const [currentUser, setCurrentUser] = useState<LoggedInUser | null>(null);
+  const [checkingSession, setCheckingSession] = useState<boolean>(true);
 
+  // Sesi disimpan di cookie httpOnly, jadi tanyakan ke server siapa yang sedang login
   useEffect(() => {
-    const root = document.documentElement;
-    if (darkMode) {
-      root.classList.add('dark');
-      localStorage.setItem(THEME_STORAGE_KEY, 'dark');
-    } else {
-      root.classList.remove('dark');
-      localStorage.setItem(THEME_STORAGE_KEY, 'light');
-    }
-  }, [darkMode]);
+    localStorage.removeItem('elephant_tracker_token'); // sisa versi lama
+    localStorage.removeItem('elephant_tracker_user');
+    axios
+      .get('/v1/users/profile')
+      .then((res) => setCurrentUser(res.data?.data ?? null))
+      .catch(() => setCurrentUser(null))
+      .finally(() => setCheckingSession(false));
+  }, []);
 
-  const toggleDarkMode = () => setDarkMode((prev) => !prev);
-
-  const [token, setToken] = useState<string | null>(() =>
-    localStorage.getItem(TOKEN_STORAGE_KEY),
-  );
-  const [currentUser, setCurrentUser] = useState<LoggedInUser | null>(() => {
-    const saved = localStorage.getItem(USER_STORAGE_KEY);
-    if (!saved) return null;
-    try {
-      return JSON.parse(saved) as LoggedInUser;
-    } catch {
-      return null;
-    }
-  });
-
-  const [activeNav, setActiveNav] = useState<'home' | 'analytics' | 'history' | 'device' | 'setting'>('home');
+  const [activeNav, setActiveNav] = useState<'home' | 'analytics' | 'history' | 'device' | 'users' | 'setting'>('home');
   const [elephants, setElephants] = useState<ElephantGps[]>([]);
   const [selectedElephant, setSelectedElephant] = useState<ElephantGps | null>(null);
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>('2026-11-23');
-  const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
-  const [activeStepNode, setActiveStepNode] = useState<number>(1);
+  const [autoRefresh] = useState<boolean>(true); // data diperbarui otomatis tiap 10 detik
+  const [menuOpen, setMenuOpen] = useState<boolean>(false); // sidebar di HP/tablet
   const [focusCoord, setFocusCoord] = useState<[number, number] | null>(null);
 
   // Route Playback Player State
@@ -111,7 +93,6 @@ export const App: React.FC = () => {
   // Status koneksi nyata
   const [backendConnected, setBackendConnected] = useState<boolean>(false);
   const [syncing, setSyncing] = useState<boolean>(false);
-  const [lastHttpCheck, setLastHttpCheck] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   // Form tambah perangkat baru
@@ -120,17 +101,13 @@ export const App: React.FC = () => {
   const [newImei, setNewImei] = useState<string>('');
   const [formMsg, setFormMsg] = useState<string | null>(null);
 
-  const handleLoginSuccess = (newToken: string, user: LoggedInUser) => {
-    localStorage.setItem(TOKEN_STORAGE_KEY, newToken);
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
-    setToken(newToken);
+  const handleLoginSuccess = (user: LoggedInUser) => {
     setCurrentUser(user);
   };
 
   const handleLogout = () => {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    localStorage.removeItem(USER_STORAGE_KEY);
-    setToken(null);
+    void axios.post('/v1/users/logout').catch(() => undefined);
+    setActiveNav('home');
     setCurrentUser(null);
     setElephants([]);
     setSelectedElephant(null);
@@ -140,16 +117,14 @@ export const App: React.FC = () => {
   };
 
   const fetchData = async (selectedGuid?: string, dateFilter?: string) => {
-    if (!token) return;
+    if (!currentUser) return;
     const activeDate = dateFilter !== undefined ? dateFilter : selectedDate;
     try {
-      const headers = { Authorization: `Bearer ${token}` };
-      const res = await axios.get('/v1/gps/all/paginate?page=1&limit=20', { headers });
+      const res = await axios.get('/v1/gps/all/paginate?page=1&limit=20');
       const items: ElephantGps[] = res.data?.data?.items || [];
 
       setBackendConnected(true);
       setErrorBanner(null);
-      setLastHttpCheck(new Date().toLocaleTimeString('id-ID'));
       setElephants(items);
 
       if (items.length > 0) {
@@ -162,10 +137,9 @@ export const App: React.FC = () => {
 
         const [histRes, analyticsRes] = await Promise.all([
           axios.get(
-            `/v1/histories/raw/${current.deviceGuid}?limit=2000&date=${activeDate}`,
-            { headers },
+            `/v1/histories/raw/${current.deviceGuid}?limit=20000&date=${activeDate}`
           ),
-          axios.get(`/v1/histories/analytics/${current.deviceGuid}`, { headers }),
+          axios.get(`/v1/histories/analytics/${current.deviceGuid}`),
         ]);
 
         const pts: HistoryPoint[] = Array.isArray(histRes.data?.data)
@@ -198,7 +172,7 @@ export const App: React.FC = () => {
         return;
       }
       setBackendConnected(false);
-      setErrorBanner('Koneksi ke server Backend (Port 3000) terputus.');
+      setErrorBanner('Koneksi ke server terputus.');
     }
   };
 
@@ -226,11 +200,10 @@ export const App: React.FC = () => {
   };
 
   const handleManualSync = async () => {
-    if (!token || syncing) return;
+    if (!currentUser || syncing) return;
     setSyncing(true);
     try {
-      const headers = { Authorization: `Bearer ${token}` };
-      await axios.post('/v1/gps/sync', {}, { headers });
+      await axios.post('/v1/gps/sync');
       await fetchData();
     } catch (err: any) {
       setBackendConnected(false);
@@ -240,12 +213,27 @@ export const App: React.FC = () => {
     }
   };
 
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [backingUp, setBackingUp] = useState<boolean>(false);
+
+  const handleBackup = async () => {
+    setBackingUp(true);
+    setBackupMsg(null);
+    try {
+      const res = await axios.post('/v1/gps/backup');
+      setBackupMsg(`Cadangan tersimpan: ${res.data?.data?.total ?? 0} titik lokasi.`);
+    } catch (err) {
+      setBackupMsg((axios.isAxiosError(err) && err.response?.data?.message) || 'Gagal mencadangkan data.');
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
   const handleAddDevice = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token) return;
+    if (!currentUser) return;
     setFormMsg(null);
     try {
-      const headers = { Authorization: `Bearer ${token}` };
       await axios.post(
         '/v1/gps',
         {
@@ -253,13 +241,12 @@ export const App: React.FC = () => {
           platNo: newPlatNo.trim(),
           gpsNumber: newImei.trim(),
           gpsType: 'hewan',
-        },
-        { headers },
+        }
       );
       setNewName('');
       setNewPlatNo('');
       setNewImei('');
-      setFormMsg('Perangkat berhasil ditambahkan ke MongoDB.');
+      setFormMsg('Perangkat berhasil ditambahkan.');
       await fetchData();
     } catch (err: any) {
       setFormMsg(err.response?.data?.message || 'Gagal menambahkan perangkat.');
@@ -267,10 +254,9 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteDevice = async (guid: string) => {
-    if (!token) return;
+    if (!currentUser) return;
     try {
-      const headers = { Authorization: `Bearer ${token}` };
-      await axios.delete(`/v1/gps/${guid}`, { headers });
+      await axios.delete(`/v1/gps/${guid}`);
       await fetchData();
     } catch (err: any) {
       setErrorBanner(err.response?.data?.message || 'Gagal menghapus perangkat.');
@@ -278,23 +264,21 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!token) return;
+    if (!currentUser) return;
     void fetchData();
     let interval: any;
     if (autoRefresh && !isPlaying) {
       interval = setInterval(() => void fetchData(), 10000);
     }
     return () => clearInterval(interval);
-  }, [token, autoRefresh, selectedDate, isPlaying]);
+  }, [currentUser, autoRefresh, selectedDate, isPlaying]);
 
-  if (!token) {
-    return (
-      <LoginPage
-        onLoginSuccess={handleLoginSuccess}
-        darkMode={darkMode}
-        onToggleDarkMode={toggleDarkMode}
-      />
-    );
+  if (checkingSession) {
+    return <div className="h-full flex items-center justify-center text-sm text-slate-500">Memuat...</div>;
+  }
+
+  if (!currentUser) {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
   }
 
   // Ringkasan analitik pada tanggal yang sedang dipilih (atau keseluruhan)
@@ -376,8 +360,8 @@ export const App: React.FC = () => {
       'Kecepatan Maksimum (km/jam)',
       'Durasi Bergerak (menit)',
       'Durasi Diam (menit)',
-      'Titik GPS Satelit',
-      'Titik LBS BTS',
+      'Titik Sinyal Satelit',
+      'Titik Sinyal Seluler',
       'Luas Area Jelajah (Hektar)',
       'Koordinat Awal',
       'Koordinat Akhir',
@@ -430,7 +414,7 @@ export const App: React.FC = () => {
       pt.speed,
       pt.course,
       pt.distanceMeters ?? 0,
-      pt.dataType === 2 ? 'LBS BTS' : 'GPS Satelit',
+      pt.dataType === 2 ? 'Seluler' : 'Satelit',
       pt.isStop ? 'Diam' : 'Bergerak',
     ]);
     const csvContent =
@@ -447,118 +431,96 @@ export const App: React.FC = () => {
 
   const navItems = [
     {
-      id: 'home',
-      label: 'Peta & Route Playback',
+      id: 'home' as const,
+      label: 'Peta Perjalanan',
       sub: `${history.length} Titik (${selectedDate === 'all' ? 'Semua Hari' : selectedDate})`,
       icon: Home,
     },
     {
-      id: 'analytics',
-      label: 'Analitik Olahan Harian',
+      id: 'analytics' as const,
+      label: 'Ringkasan Harian',
       sub: `${analytics?.totalDaysRecorded || 0} Hari • ${analytics?.totalDistanceAllDaysKm || 0} km`,
       icon: BarChart3,
     },
     {
-      id: 'history',
-      label: 'Tabel Log Koordinat',
-      sub: 'Filter Tanggal & Ekspor CSV',
+      id: 'history' as const,
+      label: 'Riwayat Lokasi',
+      sub: 'Daftar & unduh data',
       icon: Calendar,
     },
     {
-      id: 'device',
-      label: 'Manajemen Perangkat',
-      sub: `${elephants.length} Unit Terdaftar`,
+      id: 'device' as const,
+      label: 'Kelola Perangkat',
+      sub: `${elephants.length} Perangkat Terdaftar`,
       icon: Bell,
     },
+    ...(currentUser.role === 'admin'
+      ? [{ id: 'users' as const, label: 'Kelola Pengguna', sub: 'Akun & riwayat login', icon: Users }]
+      : []),
     {
-      id: 'setting',
-      label: 'Pengaturan Sistem',
-      sub: 'Konfigurasi & Diagnostik',
+      id: 'setting' as const,
+      label: 'Pengaturan',
+      sub: 'Pembaruan data',
       icon: Settings,
-    },
-  ] as const;
-
-  const protocolSteps = [
-    {
-      label: '1. Server GT06',
-      badge: backendConnected ? 'Port 7018 Aktif' : 'Terputus',
-      detail: backendConnected
-        ? `REST API Port 3000 & TCP Socket Port 7018 Aktif (Sinkronisasi: ${lastHttpCheck || '-'})`
-        : 'Backend tidak merespons pada port 3000',
-    },
-    {
-      label: '2. Jarak Haversine',
-      badge: `${activeDistanceKm} km (${selectedDate === 'all' ? 'Total' : selectedDate})`,
-      detail: `Dihitung dengan rumus Haversine dari ${history.length} titik koordinat berurutan pada periode ${selectedDate}`,
-    },
-    {
-      label: '3. Kecepatan & Arah',
-      badge: `Maks ${activeMaxSpeed} km/j • Rata2 ${activeAvgSpeed} km/j`,
-      detail: currentDaySummary
-        ? `Durasi Bergerak: ${currentDaySummary.movingDurationMinutes} menit • Area Jelajah: ${currentDaySummary.areaHectares} Hektar (${currentDaySummary.areaKm2} km²)`
-        : `Total titik seluruh hari: ${analytics?.totalPointsAllDays || 0} titik`,
-    },
-    {
-      label: '4. Kualitas Sinyal',
-      badge: `${activeGpsPercent}% Satelit GPS`,
-      detail: `Proporsi penangkapan sinyal: ${activeGpsPercent}% GPS Satelit Murni vs ${100 - activeGpsPercent}% LBS BTS Seluler`,
     },
   ];
 
   return (
-    <div className="h-screen w-screen flex overflow-hidden p-4 lg:p-5 gap-5 select-none">
+    <div className="h-[100dvh] w-full flex overflow-hidden p-2 sm:p-4 lg:p-5 gap-5 select-none">
+      {/* Latar gelap saat menu terbuka di HP/tablet */}
+      {menuOpen && <div className="fixed inset-0 z-[1000] bg-slate-900/40 lg:hidden" onClick={() => setMenuOpen(false)} />}
+
       {/* =====================================================================
           BAGIAN KIRI: SIDEBAR DASHBOARD NEUMORPHIC
       ===================================================================== */}
-      <aside className="w-72 xl:w-80 shrink-0 neu-card rounded-[34px] p-5 flex flex-col justify-between overflow-y-auto">
-        <div className="space-y-5">
+      <aside className={`fixed inset-y-2 left-2 z-[1001] w-[85vw] max-w-80 transition-transform lg:static lg:z-auto lg:translate-x-0 ${menuOpen ? 'translate-x-0' : '-translate-x-[110%]'} lg:w-72 xl:w-80 shrink-0 neu-card rounded-[34px] p-5 flex flex-col justify-between overflow-y-auto`}>
+        <div className="space-y-3">
           {/* Brand Logo & Title */}
           <div className="flex items-center gap-3.5 px-2 pt-1">
-            <div className="w-12 h-12 rounded-2xl blue-grad blue-grad-shadow flex items-center justify-center text-2xl text-white shrink-0">
-              🐘
-            </div>
+            <img
+              src={logoWayKambas}
+              alt="Logo Taman Nasional Way Kambas"
+              className="w-16 h-auto shrink-0"
+            />
             <div className="overflow-hidden">
-              <h1 className="text-base font-bold text-slate-700 dark:text-slate-100 tracking-tight truncate">
-                Elephant Tracker
+              <h1 className="text-base font-bold text-slate-700 tracking-tight leading-tight">
+                Kawal Tanggap Gajah
               </h1>
-              <span className="inline-block text-[10px] font-medium px-2.5 py-0.5 rounded-full blue-grad text-white mt-0.5">
-                GT02A • {analytics?.totalPointsAllDays || history.length} Real Logs
-              </span>
             </div>
           </div>
 
           {/* Filter Pilih Tanggal Perjalanan (Langsung Memperbarui Peta & Grafik) */}
           <div className="neu-inset-circle rounded-[24px] p-3.5 space-y-2">
-            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-blue-600">
               <span className="flex items-center gap-1.5">
                 <Route className="w-3.5 h-3.5" />
-                Filter Tanggal Rute
+                Pilih Tanggal
               </span>
-              <span>{history.length} Titik</span>
+              <span>{history.length} Titik Lokasi</span>
             </div>
             <select
               value={selectedDate}
               onChange={(e) => handleDateChange(e.target.value)}
-              className="w-full neu-card rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-100 focus:outline-none cursor-pointer"
+              className="w-full neu-card rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
             >
               <option value="all" className="text-slate-800">
-                🌍 Semua Tanggal ({analytics?.totalPointsAllDays || 0} Titik)
+                Semua Tanggal ({analytics?.totalPointsAllDays || 0} Titik)
               </option>
               {(analytics?.dailySummaries || [])
                 .slice()
                 .reverse()
                 .map((d) => (
                   <option key={d.date} value={d.date} className="text-slate-800">
-                    📅 {d.date} ({d.totalPoints} Titik • {d.distanceKm} km)
+                    {d.date} ({d.totalPoints} Titik • {d.distanceKm} km)
                   </option>
                 ))}
             </select>
           </div>
 
           {/* Navigation Menu List */}
-          <div className="space-y-2">
+          <div className="space-y-1">
             <div className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Menu Dashboard
+              Menu Utama
             </div>
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -566,18 +528,21 @@ export const App: React.FC = () => {
               return (
                 <button
                   key={item.id}
-                  onClick={() => setActiveNav(item.id)}
-                  className={`w-full rounded-[22px] p-2.5 flex items-center gap-3 text-left transition-all cursor-pointer ${
+                  onClick={() => {
+                    setActiveNav(item.id);
+                    setMenuOpen(false);
+                  }}
+                  className={`w-full rounded-[22px] p-1.5 flex items-center gap-3 text-left transition-all cursor-pointer ${
                     isActive
                       ? 'neu-glow-card scale-[1.02]'
-                      : 'hover:bg-white/50 dark:hover:bg-slate-800/40 text-slate-500 dark:text-slate-400'
+                      : 'hover:bg-white/50 text-slate-500'
                   }`}
                 >
                   <div
                     className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 transition-all ${
                       isActive
                         ? 'blue-grad blue-grad-shadow text-white'
-                        : 'border border-slate-300/80 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                        : 'border border-slate-300/80 text-slate-500'
                     }`}
                   >
                     <Icon className="w-4 h-4" />
@@ -586,8 +551,8 @@ export const App: React.FC = () => {
                     <div
                       className={`text-xs font-medium truncate ${
                         isActive
-                          ? 'text-blue-600 dark:text-blue-400 font-semibold'
-                          : 'text-slate-600 dark:text-slate-300'
+                          ? 'text-blue-600 font-semibold'
+                          : 'text-slate-600'
                       }`}
                     >
                       {item.label}
@@ -604,16 +569,16 @@ export const App: React.FC = () => {
           {/* Active Unit Collar Card in Sidebar */}
           <div className="neu-inset-circle rounded-[24px] p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                Unit Pelacak
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-600">
+                Perangkat Pelacak
               </span>
               {!backendConnected ? (
                 <span className="flex items-center gap-1.5 text-[10px] font-semibold text-red-500">
                   <span className="w-2 h-2 rounded-full bg-red-500"></span>
-                  Server Mati
+                  Server Tidak Aktif
                 </span>
               ) : isDeviceOnline ? (
-                <span className="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-600">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                   {rawDeviceStatus === 'Move' ? 'Bergerak' : 'Diam (Online)'}
                 </span>
@@ -627,15 +592,15 @@ export const App: React.FC = () => {
 
             {selectedElephant && (
               <div className="text-[11px] space-y-0.5">
-                <div className="font-semibold text-slate-700 dark:text-slate-100 truncate">
+                <div className="font-semibold text-slate-700 truncate">
                   {selectedElephant.name}
                 </div>
                 <div className="text-slate-400 font-mono">
                   ID: {selectedElephant.platNo} • IMEI: {selectedElephant.gpsNumber}
                 </div>
                 <div className="text-slate-400">
-                  Total Odometer:{' '}
-                  <strong className="text-blue-600 dark:text-blue-400">
+                  Total Jarak Tempuh:{' '}
+                  <strong className="text-blue-600">
                     {analytics?.totalDistanceAllDaysKm ?? selectedElephant.odoMeter ?? 0} km
                   </strong>
                 </div>
@@ -646,31 +611,31 @@ export const App: React.FC = () => {
               <button
                 onClick={handleManualSync}
                 disabled={syncing || !backendConnected}
-                className="neu-card rounded-xl py-2 px-2 flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-200 hover:text-blue-600 disabled:opacity-50 transition-colors cursor-pointer"
+                className="neu-card rounded-xl py-2 px-2 flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-blue-600 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${syncing ? 'animate-spin' : ''}`} />
-                <span>{syncing ? 'Syncing...' : 'Sync Cloud'}</span>
+                <span>{syncing ? 'Memperbarui...' : 'Perbarui Data'}</span>
               </button>
               <button
                 onClick={handleExportDailyCsv}
                 disabled={!analytics}
-                className="neu-card rounded-xl py-2 px-2 flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-200 hover:text-blue-600 disabled:opacity-50 transition-colors cursor-pointer"
+                className="neu-card rounded-xl py-2 px-2 flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-600 hover:text-blue-600 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-blue-600" />
-                <span>Rekap CSV</span>
+                <span>Unduh Rekap</span>
               </button>
             </div>
           </div>
         </div>
 
         {/* Bottom Sidebar: Logged-in User & Logout Button */}
-        <div className="pt-3 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
+        <div className="pt-3 border-t border-slate-200/70 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 overflow-hidden">
             <div className="w-9 h-9 rounded-xl blue-grad flex items-center justify-center text-white font-semibold text-xs shrink-0">
               {currentUser?.name?.charAt(0).toUpperCase() || 'A'}
             </div>
             <div className="overflow-hidden">
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
+              <div className="text-xs font-semibold text-slate-700 truncate">
                 {currentUser?.name}
               </div>
               <div className="text-[10px] text-slate-400 truncate">
@@ -682,7 +647,7 @@ export const App: React.FC = () => {
           <button
             onClick={handleLogout}
             title="Keluar dari Dashboard"
-            className="w-10 h-10 rounded-xl neu-card flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-red-500 transition-colors shrink-0 cursor-pointer"
+            className="w-10 h-10 rounded-xl neu-card flex items-center justify-center text-slate-500 hover:text-red-500 transition-colors shrink-0 cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
           </button>
@@ -692,9 +657,9 @@ export const App: React.FC = () => {
       {/* =====================================================================
           BAGIAN TENGAH / UTAMA: KONTEN DASHBOARD, PETA RUTE, & ANALITIK
       ===================================================================== */}
-      <main className="flex-1 flex flex-col gap-4 overflow-y-auto pr-1">
+      <main className="flex-1 min-w-0 flex flex-col gap-4 overflow-y-auto overflow-x-hidden pr-1">
         {errorBanner && (
-          <div className="neu-card rounded-2xl px-5 py-3 border border-red-300 dark:border-red-500/40 bg-red-50/80 dark:bg-red-950/30 text-red-600 dark:text-red-300 text-xs flex items-center justify-between">
+          <div className="neu-card rounded-2xl px-5 py-3 border border-red-300 bg-red-50/80 text-red-600 text-xs flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{errorBanner}</span>
@@ -709,98 +674,43 @@ export const App: React.FC = () => {
         )}
 
         {/* 1. TOP HEADER BAR */}
-        <header className="flex flex-wrap items-center justify-between gap-4 shrink-0">
-          <div>
+        <header className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Buka menu"
+            className="lg:hidden neu-card rounded-xl w-11 h-11 flex items-center justify-center text-slate-600 shrink-0 cursor-pointer"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
             <div className="text-xs text-slate-400 font-light">
-              Analitik &amp; Pelacakan Rute Perjalanan •{' '}
-              {selectedDate === 'all' ? 'Seluruh Riwayat (8 Hari)' : `Tanggal ${selectedDate}`}
+              Pemantauan Perjalanan Gajah •{' '}
+              {selectedDate === 'all' ? `Seluruh Riwayat (${analytics?.totalDaysRecorded || 0} Hari)` : `Tanggal ${selectedDate}`}
             </div>
-            <h2 className="text-xl font-semibold text-slate-700 dark:text-slate-100">
+            <h2 className="text-xl font-semibold text-slate-700">
               {navItems.find((n) => n.id === activeNav)?.label}
             </h2>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Quick Date Pills */}
-            <div className="hidden 2xl:flex items-center gap-1.5">
-              {(analytics?.availableDates || []).slice(-4).map((d) => (
-                <button
-                  key={d}
-                  onClick={() => handleDateChange(d)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                    selectedDate === d
-                      ? 'blue-grad text-white blue-grad-shadow'
-                      : 'neu-card text-slate-500 dark:text-slate-300'
-                  }`}
-                >
-                  {d.slice(5)}
-                </button>
-              ))}
-            </div>
-
-            {/* Neumorphic ON / OFF Auto-Refresh Switch */}
-            <button
-              onClick={() => setAutoRefresh(!autoRefresh)}
-              title="Saklar Polling Otomatis"
-              className="neu-card rounded-[22px] p-1.5 w-[94px] h-[50px] flex items-center relative cursor-pointer transition-all"
-            >
-              <div
-                className={`w-full h-full rounded-[16px] flex items-center px-2.5 font-medium text-xs transition-all ${
-                  autoRefresh
-                    ? 'blue-grad text-white justify-end'
-                    : 'bg-slate-200/70 dark:bg-slate-800 text-slate-400 justify-start'
-                }`}
-              >
-                <span>{autoRefresh ? 'ON' : 'OFF'}</span>
-              </div>
-              <div
-                className={`absolute top-1.5 bottom-1.5 w-[36px] rounded-[14px] bg-white dark:bg-slate-200 shadow-md flex items-center justify-center gap-0.5 transition-all ${
-                  autoRefresh ? 'left-1.5' : 'right-1.5'
-                }`}
-              >
-                <span className="w-0.5 h-3 bg-slate-200 dark:bg-slate-400 rounded-full"></span>
-                <span className="w-0.5 h-3 bg-slate-200 dark:bg-slate-400 rounded-full"></span>
-              </div>
-            </button>
-
-            {/* Dark / Light Mode Button */}
-            <button
-              onClick={toggleDarkMode}
-              title={darkMode ? 'Ganti ke Light Mode' : 'Ganti ke Dark Mode'}
-              className="h-[50px] px-4 rounded-[22px] neu-card flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-200 hover:text-blue-600 transition-colors cursor-pointer"
-            >
-              {darkMode ? (
-                <>
-                  <Sun className="w-4 h-4 text-amber-400" />
-                  <span className="hidden sm:inline">Light</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-4 h-4 text-blue-600" />
-                  <span className="hidden sm:inline">Dark</span>
-                </>
-              )}
-            </button>
           </div>
         </header>
 
         {/* 2. TOP ANALYTICS WIDGETS ROW (100% Data Olahan Haversine, Kecepatan, & Kualitas Sinyal) */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-4 shrink-0">
           {/* Card A: Jarak Tempuh Haversine & Area Jelajah (4 cols) */}
-          <div className="md:col-span-4 neu-card rounded-[28px] p-4 flex flex-col justify-between gap-2">
+          <div className="xl:col-span-4 neu-card rounded-[28px] p-4 flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-                  JARAK TEMPUH (HAVERSINE)
+                  JARAK TEMPUH
                 </div>
-                <div className="text-2xl font-bold text-slate-800 dark:text-slate-100 mt-0.5">
+                <div className="text-2xl font-bold text-slate-800 mt-0.5">
                   {activeDistanceKm}{' '}
                   <span className="text-xs font-normal text-slate-400">km</span>
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-[10px] text-slate-400">Luas Jelajah</div>
-                <div className="text-sm font-semibold text-blue-600 dark:text-blue-400">
+                <div className="text-[10px] text-slate-400">Luas Wilayah Jelajah</div>
+                <div className="text-sm font-semibold text-blue-600">
                   {currentDaySummary ? `${currentDaySummary.areaHectares} Ha` : `${analytics?.totalDaysRecorded || 0} Hari`}
                 </div>
               </div>
@@ -810,14 +720,14 @@ export const App: React.FC = () => {
             <div>
               <div className="flex items-center justify-between text-[11px] mb-1.5">
                 <span className="text-slate-400">
-                  Durasi Aktif: {currentDaySummary?.movingDurationMinutes ?? 0} mnt •{' '}
+                  Waktu Bergerak: {currentDaySummary?.movingDurationMinutes ?? 0} menit •{' '}
                   {history.length} Titik
                 </span>
-                <span className="font-semibold text-slate-700 dark:text-slate-200">
-                  Maks {activeMaxSpeed} km/j
+                <span className="font-semibold text-slate-700">
+                  Tertinggi {activeMaxSpeed} km/jam
                 </span>
               </div>
-              <div className="h-2.5 bg-slate-200/80 dark:bg-slate-800 rounded-full relative flex items-center">
+              <div className="h-2.5 bg-slate-200/80 rounded-full relative flex items-center">
                 <div
                   className="h-full rounded-full blue-grad transition-all duration-500"
                   style={{
@@ -829,22 +739,22 @@ export const App: React.FC = () => {
           </div>
 
           {/* Card B: Concentric Circular Gauge (Rasio Sinyal Satelit GPS vs LBS BTS) (4 cols) */}
-          <div className="md:col-span-4 neu-card rounded-[28px] px-5 py-3.5 flex items-center justify-between gap-3">
+          <div className="xl:col-span-4 neu-card rounded-[28px] px-5 py-3.5 flex items-center justify-between gap-3">
             <div className="space-y-1">
               <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-                AKURASI SINYAL &amp; KECEPATAN
+                KECEPATAN &amp; SINYAL
               </div>
-              <div className="text-lg font-bold text-slate-800 dark:text-slate-100">
-                Rata2: {activeAvgSpeed}{' '}
+              <div className="text-lg font-bold text-slate-800">
+                Rata-rata: {activeAvgSpeed}{' '}
                 <span className="text-xs font-normal text-slate-400">km/jam</span>
               </div>
               <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-                <span>Satelit GPS: {currentDaySummary?.gpsPoints ?? history.length} titik</span>
+                <span>Sinyal satelit: {currentDaySummary?.gpsPoints ?? history.length} titik</span>
               </div>
               <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                <span>LBS BTS: {currentDaySummary?.lbsPoints ?? 0} titik</span>
+                <span>Sinyal seluler: {currentDaySummary?.lbsPoints ?? 0} titik</span>
               </div>
             </div>
 
@@ -861,7 +771,7 @@ export const App: React.FC = () => {
                   cy="60"
                   r="44"
                   fill="none"
-                  stroke={darkMode ? '#334155' : '#cbd5e1'}
+                  stroke="#cbd5e1"
                   strokeWidth="8"
                   strokeDasharray="190 280"
                   strokeLinecap="round"
@@ -878,23 +788,23 @@ export const App: React.FC = () => {
                 />
               </svg>
               <div className="w-14 h-14 rounded-full neu-inset-circle flex flex-col items-center justify-center">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-100">
+                <span className="text-xs font-semibold text-slate-700">
                   {activeGpsPercent}%
                 </span>
-                <span className="text-[8px] text-slate-400">GPS Fix</span>
+                <span className="text-[8px] text-slate-400">Satelit</span>
               </div>
             </div>
           </div>
 
           {/* Card C: Grafik Profil Kecepatan (Speed vs Time Area Chart) (4 cols) */}
-          <div className="md:col-span-4 neu-card rounded-[28px] px-5 py-3.5 flex flex-col justify-between">
+          <div className="sm:col-span-2 xl:col-span-4 neu-card rounded-[28px] px-5 py-3.5 flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-xs font-semibold text-slate-700 dark:text-slate-100">
-                  Profil Kecepatan ({selectedDate})
+                <div className="text-xs font-semibold text-slate-700">
+                  Grafik Kecepatan ({selectedDate === 'all' ? 'Semua' : selectedDate})
                 </div>
                 <div className="text-[10px] text-slate-400">
-                  Puncak: {activeMaxSpeed} km/jam
+                  Tertinggi: {activeMaxSpeed} km/jam
                 </div>
               </div>
               <button
@@ -902,7 +812,7 @@ export const App: React.FC = () => {
                 className="px-2.5 py-1 rounded-lg blue-grad text-white text-[10px] font-medium flex items-center gap-1 cursor-pointer"
               >
                 <Download className="w-3 h-3" />
-                <span>CSV Rute</span>
+                <span>Unduh Rute</span>
               </button>
             </div>
 
@@ -926,15 +836,15 @@ export const App: React.FC = () => {
         </div>
 
         {/* 3. CENTER MAIN WORKSPACE: PETA RUTE + ROUTE PLAYBACK PLAYER + PANEL ANALITIK */}
-        <div className="flex-1 min-h-[380px] flex flex-col lg:flex-row gap-5">
+        <div className="shrink-0 xl:shrink xl:flex-1 xl:min-h-[380px] flex flex-col xl:flex-row gap-4 xl:gap-5">
           {/* Peta Live Tracking & Riwayat Rute */}
           <div
-            className={`neu-glow-card rounded-[34px] p-3 flex flex-col gap-2.5 relative transition-all ${
-              activeNav === 'home' ? 'w-full' : 'w-full lg:w-7/12'
+            className={`neu-glow-card rounded-[34px] p-2 sm:p-3 flex flex-col gap-2.5 relative transition-all h-[75dvh] min-h-[440px] shrink-0 xl:shrink xl:h-auto xl:min-h-0 ${
+              activeNav === 'home' ? 'w-full' : 'w-full xl:w-7/12'
             }`}
           >
             {/* Floating Overlay Info on Top-Right of Map */}
-            <div className="absolute top-6 right-6 z-[400] neu-card rounded-2xl px-4 py-2 flex items-center gap-3 pointer-events-auto">
+            <div className={`absolute ${activeNav === 'home' ? 'top-[68px] md:top-6' : 'top-[68px]'} right-4 sm:right-6 max-w-[calc(100%-5rem)] z-[400] neu-card rounded-2xl px-4 py-2 flex items-center gap-3 pointer-events-auto`}>
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
                   isPlaying
@@ -945,10 +855,10 @@ export const App: React.FC = () => {
                 }`}
               ></span>
               <div className="text-xs">
-                <span className="font-semibold text-slate-700 dark:text-slate-100">
+                <span className="font-semibold text-slate-700">
                   {activePlaybackPoint
-                    ? `▶️ ${new Date(activePlaybackPoint.fixTime).toLocaleTimeString('id-ID')} (${activePlaybackPoint.speed} km/j)`
-                    : `Rute ${selectedDate}: ${history.length} Titik (${activeDistanceKm} km)`}
+                    ? `Putar ulang: pukul ${new Date(activePlaybackPoint.fixTime).toLocaleTimeString('id-ID')} • ${activePlaybackPoint.speed} km/jam`
+                    : `${selectedDate === 'all' ? 'Semua tanggal' : selectedDate}: ${history.length} titik (${activeDistanceKm} km)`}
                 </span>
               </div>
             </div>
@@ -958,7 +868,6 @@ export const App: React.FC = () => {
               <ElephantMap
                 elephant={selectedElephant}
                 history={history}
-                darkMode={darkMode}
                 focusCoord={focusCoord}
                 playbackPoint={activePlaybackPoint}
                 selectedDate={selectedDate}
@@ -973,7 +882,7 @@ export const App: React.FC = () => {
                   className="px-3.5 py-1.5 rounded-xl blue-grad text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                 >
                   {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                  <span>{isPlaying ? 'Pause' : 'Putar Rute'}</span>
+                  <span>{isPlaying ? 'Jeda' : 'Putar Perjalanan'}</span>
                 </button>
 
                 <button
@@ -982,7 +891,7 @@ export const App: React.FC = () => {
                     setPlaybackIdx(0);
                   }}
                   title="Ulang dari Titik Awal"
-                  className="p-1.5 rounded-xl neu-inset-circle text-slate-600 dark:text-slate-300 cursor-pointer"
+                  className="p-1.5 rounded-xl neu-inset-circle text-slate-600 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
@@ -1000,7 +909,7 @@ export const App: React.FC = () => {
                     }}
                     className="w-full accent-blue-600 cursor-pointer"
                   />
-                  <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                  <span className="text-[11px] font-mono text-slate-600 whitespace-nowrap">
                     Titik {playbackIdx + 1}/{history.length}
                   </span>
                 </div>
@@ -1014,7 +923,7 @@ export const App: React.FC = () => {
                       className={`px-2 py-1 rounded-lg text-[10px] font-semibold cursor-pointer ${
                         playbackSpeed === spd
                           ? 'blue-grad text-white'
-                          : 'neu-inset-circle text-slate-500 dark:text-slate-400'
+                          : 'neu-inset-circle text-slate-500'
                       }`}
                     >
                       {spd}x
@@ -1027,17 +936,17 @@ export const App: React.FC = () => {
 
           {/* Panel Samping Kontekstual: Analitik Olahan Harian / Tabel Log / Perangkat / Setting */}
           {activeNav !== 'home' && (
-            <div className="w-full lg:w-5/12 neu-card rounded-[34px] p-5 flex flex-col overflow-y-auto">
+            <div className="w-full xl:w-5/12 shrink-0 xl:shrink neu-card rounded-[34px] p-4 sm:p-5 flex flex-col xl:overflow-y-auto">
               {/* TAB ANALITIK OLAHAN HARIAN (Perbandingan 8 Hari Perjalanan) */}
               {activeNav === 'analytics' && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-base font-semibold text-slate-700 dark:text-slate-100">
-                        Olahan Data Perjalanan Harian
+                      <h3 className="text-base font-semibold text-slate-700">
+                        Ringkasan Perjalanan Harian
                       </h3>
                       <p className="text-[11px] text-slate-400">
-                        Klik baris tanggal untuk menampilkan rutenya di peta
+                        Klik tanggal untuk melihat rutenya di peta
                       </p>
                     </div>
                     <button
@@ -1045,14 +954,14 @@ export const App: React.FC = () => {
                       className="px-3 py-1.5 rounded-xl blue-grad text-white text-xs flex items-center gap-1.5 cursor-pointer"
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
-                      <span>Unduh CSV Skripsi</span>
+                      <span>Unduh Data Perjalanan</span>
                     </button>
                   </div>
 
                   {/* Grafik Batang Perbandingan Jarak Tempuh Harian */}
                   <div className="neu-inset-circle rounded-2xl p-4 space-y-2.5">
-                    <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                      Grafik Perbandingan Jarak Tempuh &amp; Titik per Hari
+                    <div className="text-xs font-semibold text-slate-700">
+                      Perbandingan Jarak Tempuh per Hari
                     </div>
                     <div className="space-y-2">
                       {(analytics?.dailySummaries || []).map((day) => {
@@ -1069,18 +978,18 @@ export const App: React.FC = () => {
                             className={`p-2 rounded-xl cursor-pointer transition-all ${
                               isSelected
                                 ? 'bg-blue-500/10 border border-blue-500/40'
-                                : 'hover:bg-white/40 dark:hover:bg-slate-800/40'
+                                : 'hover:bg-white/40'
                             }`}
                           >
                             <div className="flex items-center justify-between text-[11px] mb-1">
-                              <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
-                                📅 {day.date} ({day.totalPoints} titik)
+                              <span className="font-mono font-semibold text-slate-700">
+                                {day.date} ({day.totalPoints} titik)
                               </span>
-                              <span className="font-mono text-blue-600 dark:text-blue-400 font-semibold">
-                                {day.distanceKm} km • Maks {day.maxSpeedKmh} km/j
+                              <span className="font-mono text-blue-600 font-semibold">
+                                {day.distanceKm} km • Tertinggi {day.maxSpeedKmh} km/jam
                               </span>
                             </div>
-                            <div className="h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
                               <div
                                 className="h-full rounded-full blue-grad"
                                 style={{ width: `${barWidth}%` }}
@@ -1088,10 +997,10 @@ export const App: React.FC = () => {
                             </div>
                             <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1">
                               <span>
-                                Aktif: {day.movingDurationMinutes} mnt • Area: {day.areaHectares} Ha
+                                Bergerak: {day.movingDurationMinutes} menit • Luas: {day.areaHectares} Ha
                               </span>
                               <span>
-                                GPS: {day.gpsPoints} | LBS: {day.lbsPoints}
+                                Satelit: {day.gpsPoints} | Seluler: {day.lbsPoints}
                               </span>
                             </div>
                           </div>
@@ -1107,11 +1016,11 @@ export const App: React.FC = () => {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-base font-semibold text-slate-700 dark:text-slate-100">
-                        Log Koordinat ({selectedDate}: {history.length} Titik)
+                      <h3 className="text-base font-semibold text-slate-700">
+                        Riwayat Lokasi ({selectedDate === 'all' ? 'Semua' : selectedDate}: {history.length} Titik)
                       </h3>
                       <p className="text-[11px] text-slate-400">
-                        Klik baris untuk melompat ke titik jalan di peta
+                        Klik baris untuk melihat posisinya di peta
                       </p>
                     </div>
                     <button
@@ -1120,7 +1029,7 @@ export const App: React.FC = () => {
                       className="px-3 py-1.5 rounded-xl blue-grad text-white text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Unduh CSV</span>
+                      <span>Unduh Data Lokasi</span>
                     </button>
                   </div>
 
@@ -1139,7 +1048,7 @@ export const App: React.FC = () => {
                             {i + 1}
                           </span>
                           <div>
-                            <div className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                            <div className="font-mono font-semibold text-slate-700">
                               {pt.latitude.toFixed(6)}, {pt.longitude.toFixed(6)}
                             </div>
                             <div className="text-[10px] text-slate-400">
@@ -1150,10 +1059,10 @@ export const App: React.FC = () => {
                         </div>
                         <div className="text-right">
                           <span className="px-2 py-0.5 rounded-lg blue-grad text-white font-mono text-[10px]">
-                            {pt.speed} km/j
+                            {pt.speed} km/jam
                           </span>
                           <div className="text-[9px] text-slate-400 mt-0.5">
-                            {pt.dataType === 2 ? 'LBS BTS' : 'GPS Satelit'} • {pt.course}°
+                            {pt.dataType === 2 ? 'Sinyal seluler' : 'Sinyal satelit'} • {pt.course}°
                           </div>
                         </div>
                       </button>
@@ -1166,8 +1075,8 @@ export const App: React.FC = () => {
               {activeNav === 'device' && (
                 <div className="space-y-5">
                   <div>
-                    <h3 className="text-base font-semibold text-slate-700 dark:text-slate-100">
-                      Daftar Unit Terdaftar ({elephants.length})
+                    <h3 className="text-base font-semibold text-slate-700">
+                      Daftar Perangkat ({elephants.length})
                     </h3>
                     <div className="mt-2.5 space-y-2">
                       {elephants.map((el) => (
@@ -1179,7 +1088,7 @@ export const App: React.FC = () => {
                             onClick={() => void fetchData(el.deviceGuid)}
                             className="cursor-pointer flex-1"
                           >
-                            <div className="font-semibold text-slate-700 dark:text-slate-200">
+                            <div className="font-semibold text-slate-700">
                               {el.name}
                             </div>
                             <div className="text-[10px] text-slate-400 font-mono">
@@ -1202,14 +1111,14 @@ export const App: React.FC = () => {
 
                   <form
                     onSubmit={handleAddDevice}
-                    className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800"
+                    className="space-y-3 pt-3 border-t border-slate-200"
                   >
-                    <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                       <Plus className="w-4 h-4 text-blue-600" />
-                      <span>Daftarkan Perangkat GT02A Baru</span>
+                      <span>Tambah Perangkat GT02A</span>
                     </div>
                     {formMsg && (
-                      <div className="text-[11px] text-blue-600 dark:text-blue-400">{formMsg}</div>
+                      <div className="text-[11px] text-blue-600">{formMsg}</div>
                     )}
                     <input
                       type="text"
@@ -1217,7 +1126,7 @@ export const App: React.FC = () => {
                       value={newName}
                       onChange={(e) => setNewName(e.target.value)}
                       placeholder="Nama Gajah (misal: Gajah Sumatera - Bona)"
-                      className="w-full neu-inset-circle rounded-xl px-3.5 py-2 text-xs text-slate-700 dark:text-slate-100 focus:outline-none"
+                      className="w-full neu-inset-circle rounded-xl px-3.5 py-2 text-xs text-slate-700 focus:outline-none"
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <input
@@ -1225,8 +1134,8 @@ export const App: React.FC = () => {
                         required
                         value={newPlatNo}
                         onChange={(e) => setNewPlatNo(e.target.value)}
-                        placeholder="ID Kalung (Collar ID)"
-                        className="w-full neu-inset-circle rounded-xl px-3.5 py-2 text-xs text-slate-700 dark:text-slate-100 focus:outline-none font-mono"
+                        placeholder="Nomor Kalung"
+                        className="w-full neu-inset-circle rounded-xl px-3.5 py-2 text-xs text-slate-700 focus:outline-none font-mono"
                       />
                       <input
                         type="text"
@@ -1234,50 +1143,53 @@ export const App: React.FC = () => {
                         value={newImei}
                         onChange={(e) => setNewImei(e.target.value)}
                         placeholder="Nomor IMEI (15 digit)"
-                        className="w-full neu-inset-circle rounded-xl px-3.5 py-2 text-xs text-slate-700 dark:text-slate-100 focus:outline-none font-mono"
+                        className="w-full neu-inset-circle rounded-xl px-3.5 py-2 text-xs text-slate-700 focus:outline-none font-mono"
                       />
                     </div>
                     <button
                       type="submit"
                       className="w-full py-2 rounded-xl blue-grad text-white text-xs font-medium cursor-pointer"
                     >
-                      Simpan Perangkat ke Database
+                      Simpan Perangkat
                     </button>
                   </form>
                 </div>
               )}
 
               {/* TAB PENGATURAN SISTEM */}
+              {activeNav === 'users' && <UserManagement currentUserGuid={currentUser.guid} />}
+
               {activeNav === 'setting' && (
                 <div className="space-y-4">
-                  <h3 className="text-base font-semibold text-slate-700 dark:text-slate-100">
-                    Pengaturan &amp; Sinkronisasi Riwayat
+                  <h3 className="text-base font-semibold text-slate-700">
+                    Pembaruan Data
                   </h3>
                   <div className="space-y-3 text-xs">
-                    <div className="neu-inset-circle rounded-2xl p-4 flex items-center justify-between">
-                      <div>
-                        <div className="font-semibold text-slate-700 dark:text-slate-200">
-                          Tema Tampilan (Dark Mode)
+                    {currentUser.role === 'admin' && (
+                      <div className="neu-inset-circle rounded-2xl p-4 flex items-center justify-between gap-3">
+                        <div>
+                          <div className="font-semibold text-slate-700">Cadangkan Riwayat Lokasi</div>
+                          <div className="text-[11px] text-slate-400">
+                            {backupMsg ?? 'Otomatis setiap pukul 23.00 WIB. Bisa juga dicadangkan sekarang.'}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-400">
-                          Ubah mode terang / gelap neumorphic
-                        </div>
+                        <button
+                          onClick={() => void handleBackup()}
+                          disabled={backingUp}
+                          className="px-4 py-2 rounded-xl blue-grad text-white font-medium cursor-pointer disabled:opacity-50"
+                        >
+                          {backingUp ? 'Menyimpan...' : 'Cadangkan'}
+                        </button>
                       </div>
-                      <button
-                        onClick={toggleDarkMode}
-                        className="px-4 py-2 rounded-xl blue-grad text-white font-medium cursor-pointer"
-                      >
-                        {darkMode ? 'Aktif (Dark)' : 'Nonaktif (Light)'}
-                      </button>
-                    </div>
+                    )}
 
                     <div className="neu-inset-circle rounded-2xl p-4 flex items-center justify-between">
                       <div>
-                        <div className="font-semibold text-slate-700 dark:text-slate-200">
-                          Impor Ulang Seluruh Riwayat Cloud
+                        <div className="font-semibold text-slate-700">
+                          Muat Ulang Riwayat Perjalanan
                         </div>
                         <div className="text-[11px] text-slate-400">
-                          Tarik ulang 1.333+ titik perjalanan dari server alat
+                          Riwayat tersimpan akan diganti dengan data dari server perangkat
                         </div>
                       </div>
                       <button
@@ -1285,7 +1197,7 @@ export const App: React.FC = () => {
                         disabled={syncing || !backendConnected}
                         className="px-4 py-2 rounded-xl blue-grad text-white font-medium cursor-pointer disabled:opacity-50"
                       >
-                        {syncing ? 'Mengimpor...' : 'Impor Sekarang'}
+                        {syncing ? 'Memuat...' : 'Muat Ulang'}
                       </button>
                     </div>
                   </div>
@@ -1293,45 +1205,6 @@ export const App: React.FC = () => {
               )}
             </div>
           )}
-        </div>
-
-        {/* 4. BOTTOM TIMELINE STEPPER BAR (Interaktif & Menampilkan Detail Olahan) */}
-        <div className="neu-card rounded-[26px] px-8 py-3.5 shrink-0 space-y-2">
-          <div className="relative flex items-center justify-between">
-            <div className="absolute left-6 right-6 top-3 h-1.5 rounded-full blue-grad"></div>
-
-            {protocolSteps.map((step, idx) => {
-              const isSelected = activeStepNode === idx;
-              return (
-                <div
-                  key={idx}
-                  onClick={() => setActiveStepNode(idx)}
-                  className="relative z-10 flex flex-col items-center cursor-pointer"
-                >
-                  <div className="w-6 h-6 rounded-full bg-white shadow-md border border-slate-100 flex items-center justify-center">
-                    <div
-                      className={`w-3 h-3 rounded-full ${
-                        idx === 0 && !backendConnected ? 'bg-red-500' : 'bg-blue-600'
-                      }`}
-                    ></div>
-                  </div>
-                  <div
-                    className={`mt-2 px-3 py-1 rounded-xl text-[11px] font-medium transition-all ${
-                      isSelected
-                        ? 'blue-grad blue-grad-shadow text-white'
-                        : 'neu-card text-slate-500 dark:text-slate-300'
-                    }`}
-                  >
-                    {step.label}: {step.badge}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="text-center text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-            {protocolSteps[activeStepNode]?.detail}
-          </div>
         </div>
       </main>
     </div>

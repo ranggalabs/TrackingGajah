@@ -1,6 +1,6 @@
-# Agent Instructions & Strict Coding Rules: Elephant Tracking System (GT02A)
+# Agent Instructions & Strict Coding Rules: Kawal Tanggap Gajah (GT02A)
 
-File ini menjadi instruksi kerja wajib (*system instructions & enforcement rules*) bagi AI Agent (Friday / Antigravity) dalam menghasilkan kode, skema, arsitektur, dan dokumentasi pada proyek **Tracking Gajah** menggunakan perangkat **GT02A**.
+File ini menjadi instruksi kerja wajib (*system instructions & enforcement rules*) bagi AI Agent (Friday / Antigravity) dalam menghasilkan kode, skema, arsitektur, dan dokumentasi pada proyek **Kawal Tanggap Gajah** menggunakan perangkat **GT02A**.
 
 ---
 
@@ -42,14 +42,14 @@ Setiap kode yang dihasilkan **WAJIB** mematuhi pedoman berikut tanpa terkecuali:
      ```
 2. **Standar Penanganan Error**:
    * Selalu lemparkan *built-in HTTP exceptions* dari `@nestjs/common` (seperti `NotFoundException`, `BadRequestException`, `UnauthorizedException`, `ForbiddenException`).
-   * Ditangani terpusat oleh `GlobalExceptionFilter` (`@Catch()`).
+   * Ditangani terpusat oleh `AllExceptionsFilter` (`@Catch()`, di `src/common/filters/http-exception.filter.ts`).
 
 ### 2.4 Keamanan & Multi-Tenancy (Strict Security)
 1. **Nir-Hardcoded Secret**:
    * **DILARANG KERAS** menuliskan JWT secret, password DB, atau credential apapun secara *hardcoded* di dalam berkas kode. Seluruh konfigurasi wajib diambil melalui `ConfigService` (`@nestjs/config`) dari environment variable (`.env`).
 2. **Proteksi Endpoint (Guards)**:
    * Seluruh endpoint privat wajib dipasangi `@UseGuards(JwtAuthGuard, RolesGuard)`.
-   * Endpoint `uploader` dan `report/pdf` wajib diproteksi dengan guard, tidak boleh dibiarkan publik.
+   * Endpoint `uploader` dan `report/pdf` wajib diproteksi dengan guard, tidak boleh dibiarkan publik (kedua endpoint belum dibuat; aturan berlaku saat dikerjakan).
 3. **Isolasi Data Multi-Tenant**:
    * Setiap pembacaan data (`find`, `findOne`), pembaruan (`updateOne`), maupun penghapusan data wajib memfilter berdasarkan `companyGuid` milik akun pemanggil yang diekstrak dari JWT token (`req.user.companyGuid`).
 
@@ -69,7 +69,7 @@ Setiap kode yang dihasilkan **WAJIB** mematuhi pedoman berikut tanpa terkecuali:
 * `name`: Nama identitas gajah yang dipasang kalung pelacak.
 * `platNo`: ID / Kode Kalung Pelacak (*Collar ID*).
 * `gpsNumber`: Nomor IMEI perangkat GT02A.
-* `terminalInfo`: Objek status perangkat (`status`, `charging`, `alarmType`, `gpsTracking`, `relayState`).
+* `terminalInfo`: Objek status perangkat (`status`, `ignition`, `charging`, `alarmType`, `gpsTracking`, `relayState`, `deviceStatus`, `stopTimeMinutes`, `satellites`).
 * `voltageLevel` & `gsmSigStrength`: Wajib bertipe data `Number` (bukan string enum).
 
 ### 3.3 Log Histori & Efisiensi Data
@@ -85,3 +85,15 @@ Bila diminta membuat diagram atau dokumentasi perancangan:
 * **Gaya Visual**: Format standar Draw.io / diagrams.net.
 * **Warna**: Monokrom murni (hitam-putih, latar putih `#FFFFFF`, garis hitam `#000000`, teks hitam `#000000`).
 * **Istilah Bahasa Inggris**: Dicetak miring (*italic*).
+* **Lokasi**: Diagram yang sudah ada disimpan di folder `gambar/` (`.drawio` dan `.png`). Perbarui diagram terkait bila skema atau alur berubah.
+
+---
+
+## 5. Kondisi Proyek Saat Ini (per 5 Desember 2026)
+
+* **Modul yang sudah ada**: `auth`, `gps`, `histories` (mencakup skema `histories`, `dailyhistories`, `latesthistories`), dan `listener` (*TCP listener* GT06 serta sinkronisasi Dyegoo).
+* **Infrastruktur**: Docker, RabbitMQ, Nginx, dan *tunnel* tidak dipakai. Jangan menambahkannya tanpa diminta.
+* **Dependensi**: Paket untuk fitur yang belum dibuat (S3, PDF, email, *scheduler*, *message broker*) sudah dicopot. Pasang kembali hanya saat fiturnya dikerjakan.
+* **Utang teknis terhadap aturan di atas**: masih ada nilai cadangan kredensial yang *hardcoded* dan pemakaian `any`. Jangan menambah yang baru.
+* **Verifikasi sebelum selesai**: `npm run build` (backend) dan `npm run build` di folder `frontend` harus berhasil.
+* **Keterbatasan lain**: lihat bagian *Keterbatasan Saat Ini* di `README.md`.

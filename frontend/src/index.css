@@ -14,68 +14,35 @@ html, body, #root {
   transition: background 0.3s ease, color 0.3s ease;
 }
 
-html.dark, html.dark body, html.dark #root {
-  background: linear-gradient(135deg, #131a27 0%, #0b0f18 100%);
-  color: #e2e8f0;
-}
-
-/* Soft Neumorphic Elevated Card (Light Mode) */
+/* Soft Neumorphic Elevated Card */
 .neu-card {
   background: linear-gradient(145deg, #ffffff 0%, #f2f6fb 100%);
   box-shadow:
-    14px 14px 32px rgba(163, 177, 198, 0.48),
-    -12px -12px 28px rgba(255, 255, 255, 0.95);
+    8px 8px 20px rgba(163, 177, 198, 0.32),
+    -6px -6px 16px rgba(255, 255, 255, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.85);
   transition: all 0.3s ease;
 }
 
-/* Soft Neumorphic Elevated Card (Dark Mode) */
-html.dark .neu-card {
-  background: linear-gradient(145deg, #1b2436 0%, #131926 100%);
-  box-shadow:
-    14px 14px 32px rgba(5, 8, 14, 0.78),
-    -10px -10px 24px rgba(36, 48, 72, 0.32);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-/* Soft Neumorphic Card with Outer Glow (Light Mode) */
+/* Soft Neumorphic Card with Outer Glow */
 .neu-glow-card {
   background: linear-gradient(145deg, #ffffff 0%, #f1f5fa 100%);
   box-shadow:
-    0 0 35px rgba(255, 255, 255, 0.95),
-    16px 16px 36px rgba(160, 175, 196, 0.45),
-    -12px -12px 28px rgba(255, 255, 255, 1);
+    0 0 16px rgba(255, 255, 255, 0.5),
+    9px 9px 22px rgba(160, 175, 196, 0.32),
+    -6px -6px 16px rgba(255, 255, 255, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.95);
   transition: all 0.3s ease;
 }
 
-/* Soft Neumorphic Card with Outer Glow (Dark Mode) */
-html.dark .neu-glow-card {
-  background: linear-gradient(145deg, #1e283c 0%, #141b29 100%);
-  box-shadow:
-    0 0 36px rgba(37, 99, 235, 0.18),
-    16px 16px 36px rgba(4, 7, 12, 0.85),
-    -10px -10px 26px rgba(40, 54, 80, 0.38);
-  border: 1px solid rgba(59, 130, 246, 0.22);
-}
-
-/* Soft Neumorphic Inset Circle (Light Mode) */
+/* Soft Neumorphic Inset Circle */
 .neu-inset-circle {
   background: linear-gradient(145deg, #e8eef6, #ffffff);
   box-shadow:
-    inset 6px 6px 14px rgba(163, 177, 198, 0.4),
-    inset -6px -6px 14px rgba(255, 255, 255, 0.95),
-    6px 6px 16px rgba(163, 177, 198, 0.25);
+    inset 4px 4px 10px rgba(163, 177, 198, 0.32),
+    inset -4px -4px 10px rgba(255, 255, 255, 0.7),
+    4px 4px 12px rgba(163, 177, 198, 0.18);
   transition: all 0.3s ease;
-}
-
-/* Soft Neumorphic Inset Circle (Dark Mode) */
-html.dark .neu-inset-circle {
-  background: linear-gradient(145deg, #101520, #1b2335);
-  box-shadow:
-    inset 6px 6px 14px rgba(5, 8, 14, 0.85),
-    inset -5px -5px 12px rgba(38, 50, 74, 0.35),
-    6px 6px 16px rgba(5, 8, 14, 0.5);
 }
 
 /* Signature Cyan-to-Electric-Royal-Blue Gradient */
@@ -88,7 +55,7 @@ html.dark .neu-inset-circle {
 }
 
 .blue-grad-shadow {
-  box-shadow: 0 10px 24px -4px rgba(37, 99, 235, 0.45);
+  box-shadow: 0 6px 16px -4px rgba(37, 99, 235, 0.3);
 }
 
 .leaflet-container {
@@ -99,5 +66,5 @@ html.dark .neu-inset-circle {
 }
 
 .leaflet-control-attribution {
-  display: none !important;
+  font-size: 9px;
 }

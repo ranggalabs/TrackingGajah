@@ -15,6 +15,9 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { CurrentUser } from '../../common/decorators/user.decorator';
 import { DyegooSyncService } from '../listener/dyegoo-sync.service';
+import { HistoryBackupService } from '../listener/history-backup.service';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { UserRole } from '../users/schemas/user.schema';
 
 @ApiTags('GPS (Pelacakan Gajah / GT02A)')
 @ApiBearerAuth()
@@ -24,12 +27,25 @@ export class GpsController {
   constructor(
     private readonly gpsService: GpsService,
     private readonly dyegooSyncService: DyegooSyncService,
+    private readonly historyBackupService: HistoryBackupService,
   ) {}
 
   @Post()
   @ApiOperation({ summary: 'Mendaftarkan unit pelacak gajah (GT02A) baru' })
   async create(@Body() dto: CreateGpsDto, @CurrentUser() user: any) {
     return this.gpsService.create(dto, user);
+  }
+
+  @Post('backup')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Mencadangkan riwayat lokasi semua perangkat milik organisasi (admin)' })
+  async backup(@CurrentUser() user: { companyGuid: string }) {
+    const { items } = await this.gpsService.findAll(user.companyGuid, 1, 1000);
+    let total = 0;
+    for (const device of items) {
+      total += (await this.historyBackupService.backupDevice(device.deviceGuid, 'manual')).total;
+    }
+    return { devices: items.length, total };
   }
 
   @Post('sync')
